@@ -13,6 +13,24 @@ It was written for a tax practice, where a return passes through intake, prep, r
 - A file reaching the final stage closes. The customer's next email opens a new file.
 - The history of each file (who did what, when) is kept and the latest entries show under the bar.
 
+## Example: a tax return
+
+One way to set the stages for a tax practice where each step has a different owner:
+
+| Stage | Mode | Setting |
+|---|---|---|
+| Engagement requested | Round robin | the people who accept new engagements |
+| Intake | Named person | the intake coordinator |
+| Prep | Pool | preparers click Take file |
+| Review | Pool | reviewers click Take file |
+| Second review | Pool | the same |
+| Signing, Payment, Filing | Pool | anyone can pick it up |
+| Complete | Final | closes the file |
+
+An email arrives and opens a file at Engagement requested, which hands it to the next person on the rotation. They move it to Intake, where it belongs to the coordinator, along with every later email from the client, until intake is done. Moving it to Prep unassigns it. The next free preparer clicks Take file, and every conversation in the file moves to them. Review and second review work the same way. While waiting for a signature or a payment, "Waiting on client" shows how long the file has waited. Moving the file to Complete closes it, and the client's next email opens a new file.
+
+A pool sends no notification when a file arrives, so staff watch the Files page or the Unassigned folder. To hand a file over without anyone watching, use Least loaded for that stage and list the preparers.
+
 ## Assignment modes
 
 Admins set a mode for each stage at Files > Edit stages:
