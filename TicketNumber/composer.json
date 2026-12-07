@@ -1,0 +1,23 @@
+{
+    "name": "syncedtech/freescout-ticketnumber",
+    "description": "FreeScout module: per-mailbox ticket references.",
+    "license": "AGPL-3.0-or-later",
+    "authors": [
+        {
+            "name": "SyncedTech"
+        }
+    ],
+    "extra": {
+        "laravel": {
+            "providers": [
+                "Modules\\TicketNumber\\Providers\\TicketNumberServiceProvider"
+            ],
+            "aliases": {}
+        }
+    },
+    "autoload": {
+        "psr-4": {
+            "Modules\\TicketNumber\\": ""
+        }
+    }
+}

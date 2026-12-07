@@ -1,0 +1,22 @@
+{
+    "name": "Mentions",
+    "alias": "mentions",
+    "description": "Mention teammates with @ in internal notes. Mentioned users get a bell notification and an email through FreeScout's own notification path.",
+    "version": "0.1.1",
+    "detailsUrl": "",
+    "author": "SyncedTech",
+    "authorUrl": "",
+    "requiredAppVersion": "1.8.0",
+    "license": "AGPL-3.0",
+    "keywords": ["mentions", "notes", "notifications"],
+    "active": 0,
+    "order": 0,
+    "providers": [
+        "Modules\\Mentions\\Providers\\MentionsServiceProvider"
+    ],
+    "aliases": {},
+    "files": [
+        "start.php"
+    ],
+    "requires": []
+}

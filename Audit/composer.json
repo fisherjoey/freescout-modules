@@ -1,0 +1,24 @@
+{
+    "name": "freescout/audit",
+    "description": "Access log, retention report and guarded purge for FreeScout",
+    "license": "AGPL-3.0-or-later",
+    "authors": [
+        {
+            "name": "SyncedTech"
+        }
+    ],
+    "extra": {
+        "laravel": {
+            "providers": [
+                "Modules\\Audit\\Providers\\AuditServiceProvider"
+            ],
+            "aliases": {
+            }
+        }
+    },
+    "autoload": {
+        "psr-4": {
+            "Modules\\Audit\\": ""
+        }
+    }
+}

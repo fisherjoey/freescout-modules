@@ -1,0 +1,35 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+.fs-mention,
+.note-editable [data-mention-id] {
+    display: inline-block;
+    padding: 0 4px;
+    border-radius: 3px;
+    background-color: #e3effa;
+    color: #1f5f99;
+    font-weight: 600;
+    text-decoration: none;
+    white-space: nowrap;
+}
+.note-editable [data-mention-id]:hover {
+    text-decoration: none;
+}
+.note-hint-popover .fs-mention-hint {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 180px;
+}
+.note-hint-popover .fs-mention-hint img,
+.note-hint-popover .fs-mention-hint .fs-mention-initials {
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+}
+.note-hint-popover .fs-mention-hint .fs-mention-initials {
+    display: inline-block;
+    background: #c9d6e2;
+    color: #34495e;
+    font-size: 10px;
+    line-height: 22px;
+    text-align: center;
+}

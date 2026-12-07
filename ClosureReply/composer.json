@@ -1,0 +1,25 @@
+{
+    "name": "freescout/closurereply",
+    "description": "Scheduled closure auto-replies for FreeScout",
+    "license": "AGPL-3.0-or-later",
+    "authors": [
+        {
+            "name": "SyncedTech"
+        }
+    ],
+    "extra": {
+        "laravel": {
+            "providers": [
+                "Modules\\ClosureReply\\Providers\\ClosureReplyServiceProvider"
+            ],
+            "aliases": {
+
+            }
+        }
+    },
+    "autoload": {
+        "psr-4": {
+            "Modules\\ClosureReply\\": ""
+        }
+    }
+}

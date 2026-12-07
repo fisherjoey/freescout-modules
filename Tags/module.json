@@ -1,0 +1,24 @@
+{
+    "name": "Tags",
+    "alias": "tags",
+    "description": "Free-form tags on conversations, shown in conversation lists, usable as a search filter, managed by admins.",
+    "version": "0.1.1",
+    "detailsUrl": "",
+    "author": "SyncedTech",
+    "authorUrl": "",
+    "requiredAppVersion": "1.0.2",
+    "license": "AGPL-3.0",
+    "keywords": [
+        "tags"
+    ],
+    "active": 0,
+    "order": 0,
+    "providers": [
+        "Modules\\Tags\\Providers\\TagsServiceProvider"
+    ],
+    "aliases": {},
+    "files": [
+        "start.php"
+    ],
+    "requires": []
+}

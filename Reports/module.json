@@ -1,0 +1,22 @@
+{
+    "name": "Reports",
+    "alias": "reports",
+    "description": "Read-only reports: conversation volume, response times, workload by person, busiest customers and client file stages, with CSV export.",
+    "version": "0.1.1",
+    "detailsUrl": "",
+    "author": "SyncedTech",
+    "authorUrl": "",
+    "requiredAppVersion": "1.0.2",
+    "license": "AGPL-3.0",
+    "keywords": ["reports", "statistics"],
+    "active": 0,
+    "order": 0,
+    "providers": [
+        "Modules\\Reports\\Providers\\ReportsServiceProvider"
+    ],
+    "aliases": {},
+    "files": [
+        "start.php"
+    ],
+    "requires": []
+}

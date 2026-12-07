@@ -1,0 +1,24 @@
+{
+    "name": "freescout/reports",
+    "description": "Read-only reports for FreeScout",
+    "license": "AGPL-3.0-or-later",
+    "authors": [
+        {
+            "name": "SyncedTech"
+        }
+    ],
+    "extra": {
+        "laravel": {
+            "providers": [
+                "Modules\\Reports\\Providers\\ReportsServiceProvider"
+            ],
+            "aliases": {
+            }
+        }
+    },
+    "autoload": {
+        "psr-4": {
+            "Modules\\Reports\\": ""
+        }
+    }
+}

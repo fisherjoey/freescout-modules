@@ -1,0 +1,22 @@
+{
+    "name": "TicketNumber",
+    "alias": "ticketnumber",
+    "description": "Per-mailbox ticket references such as TAX-00042 or 2026-00042, shown next to the conversation number and in email subjects, with replies matched back to the right conversation.",
+    "version": "0.1.1",
+    "detailsUrl": "",
+    "author": "SyncedTech",
+    "authorUrl": "",
+    "requiredAppVersion": "1.8.0",
+    "license": "AGPL-3.0",
+    "keywords": ["ticket", "number", "reference", "prefix"],
+    "active": 0,
+    "order": 0,
+    "providers": [
+        "Modules\\TicketNumber\\Providers\\TicketNumberServiceProvider"
+    ],
+    "aliases": {},
+    "files": [
+        "start.php"
+    ],
+    "requires": []
+}

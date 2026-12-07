@@ -1,0 +1,27 @@
+{
+    "name": "ClosureReply",
+    "alias": "closurereply",
+    "description": "Per-mailbox closures and office hours. New conversations that arrive while the office is closed get one closed notice with the reopen date, sent through core's auto-reply job.",
+    "version": "0.1.1",
+    "detailsUrl": "",
+    "author": "SyncedTech",
+    "authorUrl": "",
+    "requiredAppVersion": "1.8.0",
+    "license": "AGPL-3.0",
+    "keywords": [
+        "auto reply",
+        "closure",
+        "holiday",
+        "office hours"
+    ],
+    "active": 0,
+    "order": 0,
+    "providers": [
+        "Modules\\ClosureReply\\Providers\\ClosureReplyServiceProvider"
+    ],
+    "aliases": {},
+    "files": [
+        "start.php"
+    ],
+    "requires": []
+}

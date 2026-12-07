@@ -1,0 +1,22 @@
+{
+    "name": "SavedReplies",
+    "alias": "savedreplies",
+    "description": "Saved replies: reusable reply snippets, personal or shared per mailbox, inserted from the conversation editor.",
+    "version": "0.1.1",
+    "detailsUrl": "",
+    "author": "SyncedTech",
+    "authorUrl": "",
+    "requiredAppVersion": "1.0.2",
+    "license": "AGPL-3.0",
+    "keywords": [],
+    "active": 0,
+    "order": 0,
+    "providers": [
+        "Modules\\SavedReplies\\Providers\\SavedRepliesServiceProvider"
+    ],
+    "aliases": {},
+    "files": [
+        "start.php"
+    ],
+    "requires": []
+}

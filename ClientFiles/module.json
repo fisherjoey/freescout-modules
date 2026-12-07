@@ -1,0 +1,22 @@
+{
+    "name": "ClientFiles",
+    "alias": "clientfiles",
+    "description": "Group a customer's conversations into a client file with a stage, an owner and a document checklist; assign on stage change; households share files.",
+    "version": "0.2.1",
+    "detailsUrl": "",
+    "author": "SyncedTech",
+    "authorUrl": "",
+    "requiredAppVersion": "1.0.2",
+    "license": "AGPL-3.0",
+    "keywords": [],
+    "active": 0,
+    "order": 0,
+    "providers": [
+        "Modules\\ClientFiles\\Providers\\ClientFilesServiceProvider"
+    ],
+    "aliases": {},
+    "files": [
+        "start.php"
+    ],
+    "requires": []
+}

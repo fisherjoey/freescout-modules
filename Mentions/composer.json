@@ -1,0 +1,23 @@
+{
+    "name": "syncedtech/freescout-mentions",
+    "description": "@mentions in FreeScout internal notes",
+    "license": "AGPL-3.0-or-later",
+    "authors": [
+        {
+            "name": "SyncedTech"
+        }
+    ],
+    "extra": {
+        "laravel": {
+            "providers": [
+                "Modules\\Mentions\\Providers\\MentionsServiceProvider"
+            ],
+            "aliases": {}
+        }
+    },
+    "autoload": {
+        "psr-4": {
+            "Modules\\Mentions\\": ""
+        }
+    }
+}

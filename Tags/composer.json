@@ -1,0 +1,23 @@
+{
+    "name": "freescout/tags",
+    "description": "Free-form tags on conversations for FreeScout.",
+    "license": "AGPL-3.0-or-later",
+    "authors": [
+        {
+            "name": "SyncedTech"
+        }
+    ],
+    "extra": {
+        "laravel": {
+            "providers": [
+                "Modules\\Tags\\Providers\\TagsServiceProvider"
+            ],
+            "aliases": {}
+        }
+    },
+    "autoload": {
+        "psr-4": {
+            "Modules\\Tags\\": ""
+        }
+    }
+}

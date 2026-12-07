@@ -1,0 +1,1 @@
+{{-- SPDX-License-Identifier: AGPL-3.0-or-later --}}@foreach ($tags as $tag)<span class="fs-tag pull-left tg-row-tag" style="background-color: {{ $tag->hex() }};"><span class="fs-tag-name">{{ $tag->name }}</span></span>@endforeach

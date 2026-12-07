@@ -1,0 +1,23 @@
+{
+    "name": "syncedtech/freescout-sr-saved-replies",
+    "description": "Saved replies module for FreeScout",
+    "authors": [
+        {
+            "name": "SyncedTech"
+        }
+    ],
+    "extra": {
+        "laravel": {
+            "providers": [
+                "Modules\\SavedReplies\\Providers\\SavedRepliesServiceProvider"
+            ],
+            "aliases": {}
+        }
+    },
+    "autoload": {
+        "psr-4": {
+            "Modules\\SavedReplies\\": ""
+        }
+    },
+    "license": "AGPL-3.0-or-later"
+}

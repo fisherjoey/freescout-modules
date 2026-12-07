@@ -1,0 +1,25 @@
+{
+    "name": "freescout/clientfiles",
+    "description": "",
+    "authors": [
+        {
+            "name": "FreeScout",
+            "email": "support@freescout.net"
+        }
+    ],
+    "extra": {
+        "laravel": {
+            "providers": [
+                "Modules\\ClientFiles\\Providers\\ClientFilesServiceProvider"
+            ],
+            "aliases": {
+                
+            }
+        }
+    },
+    "autoload": {
+        "psr-4": {
+            "Modules\\ClientFiles\\": ""
+        }
+    }
+}
