@@ -43,7 +43,7 @@ class ReviewFixesTest extends TestCase
     {
         \Option::set('filealerts.daily_cap', '1');
         $this->clockAt('2026-12-08 21:00'); // quiet hours: leaves Dec 9 07:00
-        $this->assertSame(Notifier::QUEUED, Notifier::email(SendAlertEmail::POOL, $this->ann, ['file_id' => 1]));
+        $this->assertSame(Notifier::QUIET, Notifier::email(SendAlertEmail::POOL, $this->ann, ['file_id' => 1]));
         $this->clockAt('2026-12-09 08:00');
         $this->assertSame(Notifier::HELD, Notifier::email(SendAlertEmail::POOL, $this->ann, ['file_id' => 1]), 'cap 1: the Dec 9 slot is taken');
         $jobs = $this->emails();

@@ -262,9 +262,15 @@ class Digest
     public static function emptyStats()
     {
         return [
-            'daily_email' => 0, 'daily_bell_only' => 0, 'weekly' => 0,
-            'skipped' => ['nothing' => 0, 'duplicate' => 0, 'email_off' => 0, 'weekly_nothing' => 0, 'weekly_duplicate' => 0],
-            'held' => 0, 'no_mailbox' => 0,
+            // Sent: daily lists by email (held ones included), daily lists in
+            // the bell only (split by why there was no email), weekly summaries.
+            'daily_email' => 0, 'daily_bell_only' => 0, 'daily_bell_no_mailbox' => 0, 'daily_bell_no_address' => 0, 'weekly' => 0,
+            'skipped' => ['nothing' => 0, 'duplicate' => 0, 'email_off' => 0, 'no_mailbox' => 0,
+                          'weekly_nothing' => 0, 'weekly_duplicate' => 0, 'weekly_no_mailbox' => 0],
+            // Emails that wait: for the end of the quiet hours, or for a later day (daily limit).
+            'quiet' => 0, 'held' => 0,
+            // Every email (daily or weekly) that no mailbox could send.
+            'no_mailbox' => 0,
             'notes' => [],
         ];
     }
@@ -299,13 +305,22 @@ class Digest
             'board_url' => Bridge::boardUrl(true),
         ]) : null;
         self::countEmail($sent, $stats);
-        if ($sent === Notifier::QUEUED || $sent === Notifier::HELD) {
+        if (self::emailed($sent)) {
             $stats['daily_email']++;
-        } elseif ($bell) {
-            $stats['daily_bell_only']++;
+        } elseif (!$email) {
+            // The person turned the daily email off.
+            $bell ? $stats['daily_bell_only']++ : $stats['skipped']['email_off']++;
+        } elseif ($sent === Notifier::NO_MAILBOX) {
+            $bell ? $stats['daily_bell_no_mailbox']++ : $stats['skipped']['no_mailbox']++;
         } else {
-            $stats['skipped']['email_off']++;
+            // No email address, or no day with room in the next year.
+            $bell ? $stats['daily_bell_no_address']++ : $stats['skipped']['email_off']++;
         }
+    }
+
+    private static function emailed($outcome)
+    {
+        return in_array($outcome, [Notifier::QUEUED, Notifier::QUIET, Notifier::HELD], true);
     }
 
     /** Note emails held for the daily limit, and emails no mailbox could send. */
@@ -313,6 +328,8 @@ class Digest
     {
         if ($outcome === Notifier::HELD) {
             $stats['held'] = ($stats['held'] ?? 0) + 1;
+        } elseif ($outcome === Notifier::QUIET) {
+            $stats['quiet'] = ($stats['quiet'] ?? 0) + 1;
         } elseif ($outcome === Notifier::NO_MAILBOX) {
             $stats['no_mailbox'] = ($stats['no_mailbox'] ?? 0) + 1;
         }
@@ -329,6 +346,7 @@ class Digest
         if (!Settings::sendingMailbox()) {
             // Email only, and nothing can send it: do not use up the week's summary.
             self::countEmail(Notifier::NO_MAILBOX, $stats);
+            $stats['skipped']['weekly_no_mailbox']++;
             return;
         }
         if (!$test && !self::claimDay($admin->id, self::WEEKLY, $now, $summary['totals']['flagged'])) {
@@ -340,7 +358,7 @@ class Digest
             'board_url' => Bridge::boardUrl(),
         ]));
         self::countEmail($sent, $stats);
-        if ($sent === Notifier::QUEUED || $sent === Notifier::HELD) {
+        if (self::emailed($sent)) {
             $stats['weekly']++;
         }
     }
@@ -410,7 +428,8 @@ class Digest
 
     private static function finishRun($id, array $stats)
     {
-        $sent = $stats['daily_email'] + $stats['daily_bell_only'] + $stats['weekly'];
+        $sent = $stats['daily_email'] + $stats['daily_bell_only'] + $stats['daily_bell_no_mailbox']
+            + $stats['daily_bell_no_address'] + $stats['weekly'];
         \DB::table('fa_runs')->where('id', $id)->update([
             'sent' => $sent,
             'skipped' => array_sum($stats['skipped']),
@@ -442,32 +461,33 @@ class Digest
         $sent = [];
         $skipped = [];
         $notes = [];
-        if (!empty($stats['daily_email'])) {
-            $sent[] = $n('Daily lists sent by email and shown in the bell: :n', $stats['daily_email']);
-        }
-        if (!empty($stats['daily_bell_only'])) {
-            $sent[] = $n('Daily lists shown in the bell only, because the person turned the email off: :n', $stats['daily_bell_only']);
-        }
-        if (!empty($stats['weekly'])) {
-            $sent[] = $n('Weekly summaries sent to admins: :n', $stats['weekly']);
+        $sentLines = [
+            'daily_email' => 'Daily lists sent by email and shown in the bell: :n',
+            'daily_bell_only' => 'Daily lists shown in the bell only, because the person turned the email off: :n',
+            'daily_bell_no_mailbox' => 'Daily lists shown in the bell only, because no mailbox has outgoing email set up: :n',
+            'daily_bell_no_address' => 'Daily lists shown in the bell only, because the email could not be queued (no email address, or no day with room): :n',
+            'weekly' => 'Weekly summaries sent to admins: :n',
+            'quiet' => 'Emails waiting for the quiet hours to end: :n',
+            'held' => 'Emails moved to a later day because the mailbox reached its daily limit: :n',
+        ];
+        foreach ($sentLines as $key => $text) {
+            if (!empty($stats[$key])) {
+                $sent[] = $n($text, $stats[$key]);
+            }
         }
         $why = [
             'nothing' => 'People with nothing late, due soon or stuck: :n',
             'duplicate' => 'People who already had their list today: :n',
             'email_off' => 'People who turned the email off and had no conversation to show in the bell: :n',
+            'no_mailbox' => 'People not emailed because no mailbox has outgoing email set up, with no conversation to show in the bell: :n',
             'weekly_nothing' => 'Admins not sent the weekly summary because nothing was late, due soon or stuck: :n',
             'weekly_duplicate' => 'Admins who already had this week\'s summary: :n',
+            'weekly_no_mailbox' => 'Admins not sent the weekly summary because no mailbox has outgoing email set up: :n',
         ];
         foreach ($why as $key => $text) {
             if (!empty($stats['skipped'][$key])) {
                 $skipped[] = $n($text, $stats['skipped'][$key]);
             }
-        }
-        if (!empty($stats['held'])) {
-            $sent[] = $n('Emails held until tomorrow because the mailbox reached its daily limit: :n', $stats['held']);
-        }
-        if (!empty($stats['no_mailbox'])) {
-            $skipped[] = $n('Emails not sent because no mailbox has outgoing email set up (the bell still showed them): :n', $stats['no_mailbox']);
         }
         $note_text = [
             'no_client_files' => __('Client files is not installed, so there was nothing to check.'),

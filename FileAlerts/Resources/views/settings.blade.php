@@ -15,7 +15,7 @@
         return is_string($o) ? $o : $value;
     };
     $runWhen = function ($run) {
-        return $run && $run->started_at ? \App\User::dateFormat($run->started_at, 'M j, Y H:i') : '';
+        return $run && $run->started_at ? \Modules\FileAlerts\Services\Clock::display($run->started_at) . ' (' . config('app.timezone') . ')' : '';
     };
 @endphp
 

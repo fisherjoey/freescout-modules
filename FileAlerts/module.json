@@ -2,7 +2,7 @@
     "name": "FileAlerts",
     "alias": "filealerts",
     "description": "Alerts for Client files: tell people when a file lands in a pool stage, and send a daily list of late, due soon and stuck files plus a weekly summary for admins.",
-    "version": "0.1.2",
+    "version": "0.1.3",
     "detailsUrl": "",
     "author": "SyncedTech",
     "authorUrl": "",

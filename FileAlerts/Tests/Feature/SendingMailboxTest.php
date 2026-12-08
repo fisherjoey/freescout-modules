@@ -113,11 +113,12 @@ class SendingMailboxTest extends TestCase
         $stats = Digest::runScheduled();
         $this->assertSame([], $this->emails());
         $this->assertSame(1, $stats['no_mailbox']);
-        $this->assertSame(1, $stats['daily_bell_only']);
+        $this->assertSame(1, $stats['daily_bell_no_mailbox']);
+        $this->assertSame(0, $stats['daily_bell_only']);
         $this->assertCount(1, $this->bellJobs($this->ann));
         $run = Digest::lastRun('scheduled');
         $this->assertSame(1, $run->stats['no_mailbox']);
-        $this->assertStringContainsString('no mailbox has outgoing email set up', implode(' ', Digest::describe($run->stats)['skipped']));
+        $this->assertSame(['Daily lists shown in the bell only, because no mailbox has outgoing email set up: 1'], Digest::describe($run->stats)['sent']);
     }
 
     public function test_weekly_summary_without_a_mailbox_is_not_used_up()

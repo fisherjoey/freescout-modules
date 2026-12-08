@@ -39,7 +39,7 @@ One way to set the stages for a tax practice where each step has a different own
 
 An email arrives and opens a file at Engagement requested, which hands it to the next person on the rotation. They move it to Intake, where it belongs to the coordinator, along with every later email from the client, until intake is done. Moving it to Prep unassigns it. The next free preparer clicks Take file, and every conversation in the file moves to them. Review and second review work the same way. While waiting for a signature or a payment, "Waiting on client" shows how long the file has waited. Moving the file to Complete closes it, and the client's next email opens a new file.
 
-A pool sends no notification when a file arrives, so staff watch the Files page or the Unassigned folder. To hand a file over without anyone watching, use Least loaded for that stage and list the preparers.
+ClientFiles itself sends no notification when a file arrives in a pool. With the FileAlerts module installed, everyone who could take the file gets an alert, and a daily list covers files that sit too long. Without it, staff watch the Files page or the Unassigned folder. To hand a file over without anyone taking it, use Least loaded for that stage and list the preparers.
 
 ## Due dates
 
@@ -189,7 +189,7 @@ Request parameters that should be text or a number but arrive as an array get a 
 - A database table prefix (`DB_TABLE_PREFIX`) is not supported. The access rule is computed in SQL with hand-written table aliases (`c`, `fc`, `cf_files`), which a prefix breaks. FreeScout installs normally run without one.
 - Merged conversations don't move files.
 - Several open files per customer or household: new email goes to the newest one, and staff move conversations by hand.
-- Notifications are FreeScout's own assign notifications. Nothing extra is sent when a file enters a pool stage.
+- Notifications are FreeScout's own assign notifications. Nothing extra is sent when a file enters a pool stage unless the FileAlerts module is installed.
 - A file whose conversations are spread over several mailboxes is only open to people with access to all of them. Such files only appear when staff with that access, or an admin, move conversations between them by hand.
 - A "see only assigned" user who owns a file does not get new email to it automatically. Someone else assigns it to them in FreeScout, as usual.
 - The access rule on the Files page is computed in SQL. It follows FreeScout's view rule but not modules that change who counts as a conversation's assignee through the `conversation.is_user_assignee` filter. The per-file checks use FreeScout's own policy.

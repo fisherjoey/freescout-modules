@@ -96,6 +96,7 @@ class Notifier
 
     /** Outcomes of email(). */
     const QUEUED = 'queued';
+    const QUIET = 'quiet';
     const HELD = 'held';
     const NO_MAILBOX = 'no_mailbox';
     const NO_ADDRESS = 'no_address';
@@ -130,7 +131,10 @@ class Notifier
             $job->delay($leaves);
         }
         dispatch($job->onQueue('emails'));
-        return self::dayKey($leaves) !== self::dayKey($start) ? self::HELD : self::QUEUED;
+        if (self::dayKey($leaves) !== self::dayKey($start)) {
+            return self::HELD;
+        }
+        return $start->greaterThan($now) ? self::QUIET : self::QUEUED;
     }
 
     /** The day an email is counted on: its local date in the instance time zone. */
