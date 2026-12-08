@@ -401,4 +401,59 @@ class HttpTest extends TestCase
         $this->assertSame(0, AccessLog::where('conversation_id', $a)->count());
         $this->assertSame(1, (int) Purge::first()->log_rows_removed);
     }
+
+    public function test_retention_page_markup_nonce_and_danger_zone()
+    {
+        $this->setYears(5);
+        $mb = $this->makeMailbox();
+        $this->conv($mb, ['closed_at' => '2019-01-01 00:00:00']);
+        $this->conv($mb, ['closed_at' => '2019-02-01 00:00:00']);
+        \Auth::login($this->admin());
+        $html = $this->get('audit/retention')->getContent();
+        $nonce = \Helper::cspNonceAttr();
+        $this->assertStringContainsString('<style ' . $nonce . '>' . "\n.au {", $html);
+        // The confirm button starts disabled; the phrase it waits for is the dry-run count.
+        // The button is rendered enabled so the form still works without JavaScript (the server
+        // alone decides, and requires the exact phrase, count and fingerprint). The script turns
+        // it off on load and turns it on only while the typed phrase matches.
+        $this->assertStringContainsString('id="au-purge"', $html);
+        $this->assertStringNotContainsString('id="au-purge" disabled', $html);
+        $this->assertStringContainsString('button.disabled = !match;', $html);
+        $this->assertStringContainsString('data-phrase="PURGE 2"', $html);
+        $this->assertStringContainsString('Delete 2 conversations for good', $html);
+        $this->assertStringContainsString("var phrase = input.getAttribute('data-phrase');", $html);
+        $this->assertStringContainsString('On: 5 years', $html);
+    }
+
+    public function test_purge_history_outcomes_are_badges_with_words_and_errors_are_escaped()
+    {
+        Purge::start(['user_name' => 'A', 'years' => 5, 'requested_count' => 2, 'purged_count' => 0, 'created_at' => '2026-06-15 10:00:00', 'updated_at' => '2026-06-15 10:05:00']);
+        $failed = Purge::start(['user_name' => 'B', 'years' => 5, 'requested_count' => 2, 'purged_count' => 0, 'created_at' => '2026-06-15 11:00:00']);
+        Purge::progress($failed->id, ['outcome' => 'failed', 'error' => '<img src=x onerror=alert(5)>']);
+        $done = Purge::start(['user_name' => 'C', 'years' => 5, 'requested_count' => 1, 'purged_count' => 0, 'created_at' => '2026-06-15 12:00:00']);
+        Purge::progress($done->id, ['outcome' => 'done', 'purged_count' => 1]);
+        \Auth::login($this->admin());
+        $html = $this->get('audit/retention')->getContent();
+        $this->assertMatchesRegularExpression('#au-badge-warn"><i class="glyphicon glyphicon-pause" aria-hidden="true"></i>interrupted<#', $html);
+        $this->assertMatchesRegularExpression('#au-badge-danger"><i class="glyphicon glyphicon-remove" aria-hidden="true"></i>failed<#', $html);
+        $this->assertMatchesRegularExpression('#au-badge-ok"><i class="glyphicon glyphicon-ok" aria-hidden="true"></i>done<#', $html);
+        $this->assertStringNotContainsString('<img src=x', $html);
+        $this->assertStringContainsString('&lt;img src=x onerror=alert(5)&gt;', $html);
+    }
+
+    public function test_access_log_user_chip_and_times_are_escaped()
+    {
+        AccessLog::create(['action' => 'view', 'user_name' => '<i>Eve</i> Smith', 'conversation_id' => 1, 'conversation_number' => 7, 'customer_email' => 'a@example.test', 'created_at' => '2026-06-01 09:30:00', 'last_seen_at' => '2026-06-01 09:30:00']);
+        \Auth::login($this->admin());
+        $html = $this->get('audit/log')->getContent();
+        $this->assertStringNotContainsString('<i>Eve</i>', $html);
+        $this->assertStringContainsString('aria-hidden="true">&lt;S</span>', $html, 'initials are escaped too');
+        $this->assertStringContainsString('<span class="au-user-name">&lt;i&gt;Eve&lt;/i&gt; Smith</span>', $html);
+        $this->assertStringContainsString('title="2026-06-01 09:30"', $html, 'exact time on hover');
+        $this->assertStringContainsString('<style ' . \Helper::cspNonceAttr() . '>' . "\n.au {", $html);
+
+        $none = $this->get('audit/log', ['customer' => 'nobody@example.test'])->getContent();
+        $this->assertStringContainsString('No rows match.', $none);
+        $this->assertStringContainsString('Clear filters', $none);
+    }
 }

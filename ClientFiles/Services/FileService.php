@@ -54,15 +54,7 @@ class FileService
             if (!$stage) {
                 return null;
             }
-            $file = ClientFile::create([
-                'customer_id' => $customer->id,
-                'label' => date('Y') . ' file',
-                'stage_id' => $stage->id,
-                'owner_user_id' => null,
-                'stage_changed_at' => now(),
-            ]);
-            self::log($file, null, 'File opened at stage "' . $stage->name . '"');
-            Checklist::copyDefaults($file);
+            $file = self::createFile($customer->id, date('Y') . ' file', $stage, null);
             self::link($file, $conversation);
             Assigner::assignForStage($file, $stage);
             $created = true;
@@ -73,7 +65,55 @@ class FileService
         if ($file->owner_user_id) {
             self::assignToOwner($file, $conversation);
         }
+        if ($created) {
+            self::fileOpened($file, $stage, null);
+        }
         return $file;
+    }
+
+    /**
+     * Insert a file at $stage with the default checklist, the default due
+     * date and its first stage history row. No owner yet: the caller links a
+     * conversation and runs the stage's assignment.
+     */
+    protected static function createFile($customer_id, $label, Stage $stage, $user)
+    {
+        $file = ClientFile::create([
+            'customer_id' => $customer_id,
+            'label' => $label,
+            'stage_id' => $stage->id,
+            'owner_user_id' => null,
+            'stage_changed_at' => now(),
+        ]);
+        self::log($file, $user, 'File opened at stage "' . $stage->name . '"');
+        Checklist::copyDefaults($file);
+        if ($due = DueDates::defaultDate()) {
+            self::storeDueDate($file, $due);
+            self::log($file, $user, 'Due date set to ' . $due->format('M j, Y') . ' (the default for new files)');
+        }
+        StageHistory::enter($file, $stage->id, $user);
+        return $file;
+    }
+
+    /** Hooks for a file that has just opened (and been assigned). */
+    protected static function fileOpened(ClientFile $file, Stage $stage, $actor)
+    {
+        \Eventy::action('clientfiles.file_opened', $file, $stage);
+        if ($file->owner_user_id) {
+            \Eventy::action('clientfiles.owner_changed', $file, null, (int) $file->owner_user_id, $actor);
+        }
+    }
+
+    /** Fire clientfiles.owner_changed when the owner differs from $from. */
+    public static function ownerChanged(ClientFile $file, $from, $actor)
+    {
+        $from = $from ? (int) $from : null;
+        $to = $file->owner_user_id ? (int) $file->owner_user_id : null;
+        if ($from !== $to) {
+            \Eventy::action('clientfiles.owner_changed', $file, $from, $to, $actor);
+            return true;
+        }
+        return false;
     }
 
     public static function link(ClientFile $file, $conversation)
@@ -133,52 +173,128 @@ class FileService
         }
     }
 
+    /**
+     * Move the file to $stage and run the stage's assignment. A real change
+     * opens a new stage history row and fires clientfiles.stage_changed (and
+     * clientfiles.owner_changed when the owner changed). Moving a file to the
+     * stage it is already in runs the assignment again but records no move.
+     */
     public static function moveStage(ClientFile $file, Stage $stage, $user)
     {
-        $from = $file->stage ? $file->stage->name : '?';
+        $from_stage = $file->stage;
+        $from = $from_stage ? $from_stage->name : '?';
+        $moved = (int) $file->stage_id !== (int) $stage->id;
+        $from_owner = $file->owner_user_id;
         $file->stage_id = $stage->id;
         $file->closed_at = $stage->is_final ? now() : null;
         $file->stage_changed_at = now();
         $file->save();
+        self::forgetAwayHandover($file);
+        if ($moved) {
+            StageHistory::enter($file, $stage->id, $user, $from_owner);
+        }
         self::log($file, $user, 'Stage: ' . $from . ' to ' . $stage->name);
         Assigner::assignForStage($file, $stage, $user);
         self::assignAll($file, $user);
+        $file->setRelation('stage', $stage);
+        if ($moved) {
+            \Eventy::action('clientfiles.stage_changed', $file, $from_stage, $stage, $user);
+        }
+        self::ownerChanged($file, $from_owner, $user);
         return $file;
     }
 
     public static function take(ClientFile $file, $user)
     {
+        $from_owner = $file->owner_user_id;
         $file->owner_user_id = $user->id;
         $file->save();
+        self::forgetAwayHandover($file);
         Assigner::recordAssignment($user->id);
         self::log($file, $user, 'Taken by ' . $user->getFullName());
         self::assignAll($file, $user);
+        self::ownerChanged($file, $from_owner, $user);
     }
 
     public static function release(ClientFile $file, $user)
     {
+        $from_owner = $file->owner_user_id;
         $file->owner_user_id = null;
         $file->save();
+        self::forgetAwayHandover($file);
         self::log($file, $user, 'Released to the pool by ' . $user->getFullName());
         self::assignAll($file, $user);
+        self::ownerChanged($file, $from_owner, $user);
+    }
+
+    /**
+     * The owner changed for another reason than an away hand-over (a stage
+     * move, Take file, Release), so the file no longer goes back when the
+     * away period ends.
+     */
+    public static function forgetAwayHandover(ClientFile $file)
+    {
+        if (array_key_exists('away_id', $file->getAttributes()) && $file->getAttributes()['away_id'] === null) {
+            return;
+        }
+        \DB::table('cf_files')->where('id', $file->id)->whereNotNull('away_id')->update(['away_original_owner_id' => null, 'away_id' => null]);
+        $file->setRawAttributes(array_merge($file->getAttributes(), ['away_original_owner_id' => null, 'away_id' => null]), true);
+    }
+
+    // Due dates
+
+    /** 'none', 'ok', 'soon' (due within 14 days) or 'late' (past due, still open). For other modules too. */
+    public static function dueState(ClientFile $file)
+    {
+        return DueDates::state($file);
+    }
+
+    /**
+     * Set or clear the due date. $date is a 'YYYY-MM-DD' string, a Carbon, or
+     * null/'' to clear; a typed date is checked by DueDates::parse(), which
+     * throws InvalidArgumentException with a plain message. Writes the history
+     * and fires clientfiles.due_date_changed, only when the date changed.
+     * Returns whether it changed.
+     */
+    public static function setDueDate(ClientFile $file, $date, $user)
+    {
+        if ($date !== null && !($date instanceof \Carbon\Carbon)) {
+            $date = trim((string) $date) === '' ? null : DueDates::parse($date);
+        }
+        $old = DueDates::dateOf($file);
+        $from = $old ? $old->format('Y-m-d') : null;
+        $to = $date ? $date->format('Y-m-d') : null;
+        if ($from === $to) {
+            return false;
+        }
+        self::storeDueDate($file, $date);
+        if ($to === null) {
+            self::log($file, $user, 'Due date cleared (was ' . $old->format('M j, Y') . ')');
+        } elseif ($from === null) {
+            self::log($file, $user, 'Due date set to ' . $date->format('M j, Y'));
+        } else {
+            self::log($file, $user, 'Due date: ' . $old->format('M j, Y') . ' to ' . $date->format('M j, Y'));
+        }
+        \Eventy::action('clientfiles.due_date_changed', $file, $from, $to, $user);
+        return true;
+    }
+
+    protected static function storeDueDate(ClientFile $file, $date)
+    {
+        $value = $date ? $date->format('Y-m-d') : null;
+        \DB::table('cf_files')->where('id', $file->id)->update(['due_date' => $value]);
+        $file->setRawAttributes(array_merge($file->getAttributes(), ['due_date' => $value]), true);
     }
 
     /** Open a new file for the conversation's customer and move the conversation into it. */
     public static function openNew($conversation, $label, $user)
     {
         $stage = Stage::first_stage();
-        $file = ClientFile::create([
-            'customer_id' => $conversation->customer_id,
-            'label' => ClientFile::cleanLabel($label) ?: (date('Y') . ' file'),
-            'stage_id' => $stage->id,
-            'owner_user_id' => null,
-            'stage_changed_at' => now(),
-        ]);
-        self::log($file, $user, 'File opened at stage "' . $stage->name . '"');
-        Checklist::copyDefaults($file);
+        $file = self::createFile($conversation->customer_id, ClientFile::cleanLabel($label) ?: (date('Y') . ' file'), $stage, $user);
         self::link($file, $conversation);
         Assigner::assignForStage($file, $stage, $user);
         self::assignToOwner($file, $conversation, $user);
+        self::fileOpened($file, $stage, $user);
         return $file;
     }
 

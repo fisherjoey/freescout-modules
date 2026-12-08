@@ -2,7 +2,7 @@
 
 A FreeScout module for admins. It keeps an access log of who opened which conversation, reports conversations closed long ago, and lets an admin purge those conversations by hand after several checks.
 
-License: AGPL-3.0-or-later. Version 0.1.1.
+License: AGPL-3.0-or-later. Version 0.2.0.
 
 ## Access log
 
@@ -22,6 +22,8 @@ What it does not record, and why:
 - Attachment downloads. Core's download route (`/storage/attachment/...`) has no hook. It runs without a session, since the token in the link is what grants access, so the module could not tell who downloaded a file. Inline images in a conversation go through the same route, so logging it would also add a row for every image on every page view. The module leaves downloads out for these reasons.
 
 The page filters by user, date range (on the first view time), conversation number and customer email, and pages through the results. The CSV export uses the same filters.
+
+The table shows how long ago each row happened, with the exact server time when you point at it. Each user has a small initials chip. Filters apply when you press Apply filters, and Clear filters appears once any filter is set. The export button downloads the rows that match the current filters.
 
 ### Keeping log rows
 
@@ -47,6 +49,8 @@ If the ClientFiles module is installed (the `cf_files` table exists), the report
 
 The report shows eligible counts per mailbox. It also offers a CSV of the eligible conversations with mailbox, number, subject, customer, customer email, closed date and, with ClientFiles, the file's closed date. Subjects can contain client details, so every download of this CSV is written to the access log.
 
+The Retention page explains the rules at the top and shows whether a period is set. While no period is set, it says so and lists nothing apart from the purge history.
+
 ## Purge
 
 Nothing is ever purged automatically. A purge only happens when an admin submits the form, and every one of these checks must pass first:
@@ -55,6 +59,8 @@ Nothing is ever purged automatically. A purge only happens when an admin submits
 2. The admin types the exact phrase `PURGE <count>`, for example `PURGE 134`. Case, spacing and the number must match.
 3. The request is a POST with a valid CSRF token, from an admin.
 4. On submit, the module recomputes the eligible set. If the count or the set of conversations differs from what the page showed (for example, one was reopened in the meantime), it stops and deletes nothing.
+
+On the page, the purge form is a separate red panel with three steps: check the dry-run count (and download the list), decide about access log rows, and type the phrase. The Delete button stays off until the typed phrase matches exactly, and the page says whether it matches as you type. Once pressed, the button turns off so the form cannot be sent twice. These are conveniences only; the checks above all run on the server whatever the browser does. The purge history shows each outcome as a labelled badge: done, running, interrupted, partial or failed.
 
 One run deletes at most 500 conversations, oldest closed first. If more are eligible, the admin runs it again and confirms the new count. Deletion goes through core's own "delete forever" code (`Conversation::deleteConversationsForever`), in batches of 100. Core removes threads, attachments (files and rows), followers and folder links, then updates folder counters. Before each batch core fires `conversations.before_delete_forever` with the ids, so other modules can remove their own rows. This module does not touch other modules' tables.
 

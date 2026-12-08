@@ -89,7 +89,13 @@ class MentionsServiceProvider extends ServiceProvider
 
         \Eventy::addAction('javascript', function () {
             if (auth()->check()) {
-                echo 'var fs_mentions_users_url = ' . json_encode(route('mentions.users'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_SLASHES) . ';';
+                $flags = JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_SLASHES;
+                echo 'var fs_mentions_users_url = ' . json_encode(route('mentions.users'), $flags) . ';';
+                echo 'var fs_mentions_limit = ' . max(1, (int) config('mentions.autocomplete_limit', 10)) . ';';
+                echo 'var fs_mentions_text = ' . json_encode([
+                    'none' => __('No matching colleague'),
+                    'hint' => __('Colleagues who can open this conversation'),
+                ], $flags) . ';';
             }
         });
     }

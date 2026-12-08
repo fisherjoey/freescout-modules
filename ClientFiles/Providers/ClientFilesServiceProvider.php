@@ -24,6 +24,9 @@ class ClientFilesServiceProvider extends ServiceProvider
         $this->registerConfig();
         $this->registerViews();
         $this->loadMigrationsFrom(__DIR__ . '/../Database/Migrations');
+        $this->commands([
+            \Modules\ClientFiles\Console\AwaySyncCommand::class,
+        ]);
         $this->hooks();
     }
 
@@ -42,9 +45,20 @@ class ClientFilesServiceProvider extends ServiceProvider
             echo \Modules\ClientFiles\Http\Controllers\ClientFilesController::barHtml($conversation);
         }, 20, 2);
 
+        // Core passes its schedule through this filter on every schedule:run (cron, each minute).
+        \Eventy::addFilter('schedule', function ($schedule) {
+            $schedule->command('clientfiles:away-sync')->everyFifteenMinutes();
+            return $schedule;
+        });
+
+        // "Away" in the user menu, next to Your profile.
+        \Eventy::addAction('menu_right.user.after_profile', function () {
+            echo self::awayMenuHtml();
+        });
+
         // Top menu link to the board.
         \Eventy::addAction('menu.append', function () {
-            echo '<li class="' . (\Request::is('client-files*') ? 'active' : '') . '"><a href="' . e(url('/client-files')) . '">Files</a></li>';
+            echo '<li class="' . (\Request::is('client-files*') ? 'active' : '') . '"><a href="' . e(url('/client-files')) . '">' . e(__('Files')) . '</a></li>';
         });
 
         // Files and household on the customer profile (and the conversation sidebar).
@@ -80,6 +94,22 @@ class ClientFilesServiceProvider extends ServiceProvider
         \Eventy::addAction('customer.deleting', function ($customer) {
             \Modules\ClientFiles\Services\Households::onCustomerDeleting($customer);
         }, 20, 1);
+    }
+
+    /** The user menu entry: "Away" or "Away until Dec 29". */
+    public static function awayMenuHtml()
+    {
+        $user = auth()->user();
+        if (!$user) {
+            return '';
+        }
+        try {
+            $rec = \Modules\ClientFiles\Services\Away::openRecordOf($user->id);
+        } catch (\Throwable $e) {
+            return '';
+        }
+        $text = $rec ? \Modules\ClientFiles\Services\Away::untilText($rec) : __('Away or on vacation');
+        return '<li class="cf-away-menu"><a href="' . e(route('clientfiles.board', ['away' => 1])) . '#cf-away">' . e($text) . '</a></li>';
     }
 
     /**

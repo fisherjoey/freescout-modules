@@ -1,8 +1,8 @@
 {
     "name": "Reports",
     "alias": "reports",
-    "description": "Read-only reports: conversation volume, response times, workload by person, busiest customers and client file stages, with CSV export.",
-    "version": "0.1.1",
+    "description": "Read-only reports: conversation volume, response times, workload by person, busiest customers, client file stages, time in stages, capacity by person and due dates, with CSV export.",
+    "version": "0.3.0",
     "detailsUrl": "",
     "author": "SyncedTech",
     "authorUrl": "",

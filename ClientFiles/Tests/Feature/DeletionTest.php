@@ -93,7 +93,7 @@ class DeletionTest extends TestCase
 
         $card = $this->card($this->boardHtml(), $file->id);
 
-        $this->assertStringContainsString('0 conv.', $card);
+        $this->assertStringContainsString('0 conversations', $card);
         $this->assertStringNotContainsString('<a href', $card);
         $this->assertStringContainsString('No conversations left in this file', $card);
     }
@@ -107,7 +107,7 @@ class DeletionTest extends TestCase
         \DB::table('cf_file_conversations')->insert(['conversation_id' => $ghost, 'file_id' => $file->id]);
 
         $card = $this->card($this->boardHtml(), $file->id);
-        $this->assertStringContainsString('1 conv.', $card);
+        $this->assertStringContainsString('1 conversation<', $card);
         $this->assertStringContainsString('/conversation/' . $c->id, $card);
         $this->assertStringNotContainsString((string) $ghost, $card);
 

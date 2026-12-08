@@ -51,6 +51,9 @@ class Filters
     /** @var int Client files in their stage this many days or more count as stuck. */
     public $stuckDays = 5;
 
+    /** @var int|null Stage picked for the "Peak weeks" chart (Capacity by person), or null for the default. */
+    public $stageId = null;
+
     /** @var bool True when custom dates were given but could not be used. */
     public $invalidDates = false;
 
@@ -132,6 +135,10 @@ class Filters
         $default = (int) config('reports.stuck_days', 5);
         $stuck = self::digits($request->input('stuck_days'));
         $f->stuckDays = $stuck !== null ? max(1, min(365, $stuck)) : $default;
+
+        // Only a number here; the report checks that the stage exists.
+        $stage = self::digits($request->input('stage'));
+        $f->stageId = $stage !== null && $stage > 0 ? $stage : null;
 
         return $f;
     }

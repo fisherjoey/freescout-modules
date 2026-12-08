@@ -17,9 +17,18 @@ class ReportsController extends Controller
         'workload' => 'Workload by person',
         'customers' => 'Busiest customers',
         'clientfiles' => 'Client files',
+        'stages' => 'Time in stages',
+        'capacity' => 'Capacity by person',
+        'duedates' => 'Due dates',
     ];
 
-    const ADMIN_ONLY = ['workload', 'clientfiles'];
+    const ADMIN_ONLY = ['workload', 'clientfiles', 'stages', 'capacity'];
+
+    /** Client file reports: no conversation summary tiles; null data means Client Files is not installed. */
+    const FILE_REPORTS = ['clientfiles', 'stages', 'capacity', 'duedates'];
+
+    /** Reports that are a snapshot of right now and ignore the period. */
+    const SNAPSHOTS = ['clientfiles', 'duedates'];
 
     protected function service()
     {
@@ -38,8 +47,8 @@ class ReportsController extends Controller
         $svc = $this->service();
         $filters = $svc->filters($request, $user);
 
-        $data = $this->compute($report, $filters);
-        if ($report === 'clientfiles' && $data === null) {
+        $data = $this->compute($report, $filters, $user);
+        if (in_array($report, self::FILE_REPORTS, true) && $data === null) {
             $data = ['unavailable' => true];
         }
 
@@ -60,8 +69,47 @@ class ReportsController extends Controller
             'filters' => $filters,
             'mailboxes' => $mailboxes,
             'presets' => Filters::PRESETS,
+            'presetRanges' => in_array($report, self::SNAPSHOTS, true) ? [] : $this->presetRanges($user),
+            'summary' => in_array($report, self::FILE_REPORTS, true) ? null : $this->summary($report, $data, $filters),
             'data' => $data,
         ]);
+    }
+
+    /**
+     * Headline numbers shown above every period report. They come from the
+     * same service methods as the Volume and Response times reports, so they
+     * always agree with them (and with the CSV files).
+     */
+    protected function summary($report, $data, Filters $filters)
+    {
+        $svc = $this->service();
+        $volume = $report === 'volume' ? $data : $svc->volume($filters);
+        $response = $report === 'response' ? $data : $svc->responseTimes($filters);
+        return [
+            'created' => $volume['total_created'],
+            'closed' => $volume['total_closed'],
+            'median_first_reply' => $response['first_reply']['median_hours'],
+            'replied' => $response['first_reply']['count'],
+            'awaiting' => $response['first_reply']['awaiting'],
+        ];
+    }
+
+    /**
+     * The dates each period preset stands for today, so the page can fill in
+     * the From and To boxes when a preset is picked. Built with the same
+     * Filters code the report itself uses.
+     */
+    protected function presetRanges($user)
+    {
+        $out = [];
+        foreach (array_keys(Filters::PRESETS) as $key) {
+            if ($key === 'custom') {
+                continue;
+            }
+            $f = $this->service()->filters(new Request(['preset' => $key]), $user);
+            $out[$key] = ['from' => $f->from->format('Y-m-d'), 'to' => $f->to->format('Y-m-d')];
+        }
+        return $out;
     }
 
     public function csv(Request $request, $report)
@@ -69,7 +117,7 @@ class ReportsController extends Controller
         $user = auth()->user();
         $this->authorizeReport($report, $user);
         $filters = $this->service()->filters($request, $user);
-        $data = $this->compute($report, $filters);
+        $data = $this->compute($report, $filters, $user);
         // Client files: null when the module is not installed, 'missing' when its
         // tables lack columns this report needs. Neither has rows to export.
         if ($data === null || isset($data['missing'])) {
@@ -79,7 +127,9 @@ class ReportsController extends Controller
         $part = $request->input('part');
         list($header, $rows, $name) = $this->table($report, $data, is_string($part) ? $part : '');
 
-        $filename = 'report-' . $name . '-' . $filters->from->format('Y-m-d') . '-to-' . $filters->to->format('Y-m-d') . '.csv';
+        $filename = $report === 'duedates'
+            ? 'report-' . $name . '-' . $data['today'] . '.csv'
+            : 'report-' . $name . '-' . $filters->from->format('Y-m-d') . '-to-' . $filters->to->format('Y-m-d') . '.csv';
         return response(Csv::build($header, $rows), 200, [
             'Content-Type' => 'text/csv; charset=UTF-8',
             'Content-Disposition' => 'attachment; filename="' . $filename . '"',
@@ -88,7 +138,7 @@ class ReportsController extends Controller
         ]);
     }
 
-    protected function compute($report, Filters $filters)
+    protected function compute($report, Filters $filters, $user = null)
     {
         $svc = $this->service();
         switch ($report) {
@@ -102,6 +152,12 @@ class ReportsController extends Controller
                 return $svc->busiestCustomers($filters);
             case 'clientfiles':
                 return $svc->clientFiles($filters);
+            case 'stages':
+                return $svc->timeInStages($filters);
+            case 'capacity':
+                return $svc->capacity($filters);
+            case 'duedates':
+                return $svc->dueDates($filters, $user ?: auth()->user());
         }
         abort(404);
     }
@@ -140,8 +196,48 @@ class ReportsController extends Controller
                 return [['Stage', 'Open files', 'Average days in stage'], array_map(function ($r) {
                     return [$r['stage'], $r['open_files'], $r['avg_days']];
                 }, $data['stages']), 'client-files'];
+            case 'stages':
+                return [['Stage', 'Finished visits', 'Median days', '90th percentile days', 'Still in stage', 'Average days so far', 'Slowest stage'], array_map(function ($r) use ($data) {
+                    return [$r['stage'], $r['visits'], $r['median_days'], $r['p90_days'], $r['open'], $r['open_avg_days'], $r['stage_id'] === $data['slowest'] ? 'Yes' : ''];
+                }, $data['stages']), 'time-in-stages'];
+            case 'capacity':
+                if ($part === 'weeks') {
+                    $stage = $data['peak']['stage'] ? $data['peak']['stage']['name'] : '';
+                    return [['Week starting', 'Files entering ' . $stage], array_map(function ($w) {
+                        return [$w['start'], $w['files']];
+                    }, $data['peak']['weeks']), 'peak-weeks'];
+                }
+                return [['Person', 'Email', 'Open files', 'Late', 'Due within 7 days', 'Average days in current stage', 'Files completed', 'Stages finished', 'Median days per stage'],
+                    array_map(function ($r) {
+                        return [$r['name'], $r['email'], $r['open'], $r['late'], $r['due_soon'], $r['avg_stage_days'], $r['completed'], $r['stages_done'], $r['median_stage_days']];
+                    }, array_merge($data['rows'], [$data['unassigned']])), 'capacity'];
+            case 'duedates':
+                if ($part === 'urgent') {
+                    return [['File', 'Client', 'Stage', 'Owner', 'Due date', 'Days left', 'Status'], array_map(function ($r) {
+                        return [$r['label'], $r['customer'], $r['stage'], $r['owner'], $r['due'], $r['days'], self::dueText($r['days'])];
+                    }, $data['urgent']), 'due-dates-urgent'];
+                }
+                return [['Stage', 'Late', 'Due in 7 days', 'Due in 8 to 30 days', 'Later', 'No due date', 'Total'], array_map(function ($r) {
+                    $c = $r['counts'];
+                    return [$r['stage'], $c['late'], $c['week'], $c['month'], $c['later'], $c['none'], $r['total']];
+                }, $data['stages']), 'due-dates'];
         }
         abort(404);
+    }
+
+    /** "3 days late", "Due today", "Due in 1 day": the days-left wording used on the page and in the CSV. */
+    public static function dueText($days)
+    {
+        if ($days === null) {
+            return __('No due date');
+        }
+        if ($days < 0) {
+            return $days === -1 ? __('1 day late') : __(':n days late', ['n' => -$days]);
+        }
+        if ($days === 0) {
+            return __('Due today');
+        }
+        return $days === 1 ? __('Due in 1 day') : __('Due in :n days', ['n' => $days]);
     }
 
     protected function authorizeReport($report, $user)

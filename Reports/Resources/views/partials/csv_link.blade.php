@@ -1,1 +1,1 @@
-<a class="btn btn-default btn-sm" href="{{ route('reports.csv', array_merge(['report' => $report], $filters->query(), $csvExtra ?? [])) }}">{{ $csvLabel ?? 'Download CSV' }}</a>
+<a class="btn btn-default btn-sm rp-csv" href="{{ route('reports.csv', array_merge(['report' => $report], $filters->query(), $csvExtra ?? [])) }}"><i class="glyphicon glyphicon-download-alt" aria-hidden="true"></i> {{ $csvLabel ?? __('Download CSV') }}</a>

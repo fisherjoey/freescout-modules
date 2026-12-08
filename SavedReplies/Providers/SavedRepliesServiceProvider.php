@@ -34,6 +34,11 @@ class SavedRepliesServiceProvider extends ServiceProvider
             echo self::menuItemHtml();
         });
 
+        // Styles for the manage page, the form and the editor picker.
+        \Eventy::addAction('layout.head', function () {
+            echo self::styles();
+        });
+
         // Picker button in the conversation reply/note editor toolbar. The code runs
         // inside core's nonce'd script block, before the editor is created on DOM ready.
         \Eventy::addAction('javascript', function () {
@@ -58,6 +63,15 @@ class SavedRepliesServiceProvider extends ServiceProvider
         return '<li class="' . $active . '"><a href="' . e(route('sr_replies.index')) . '">' . e(__('Saved Replies')) . '</a></li>';
     }
 
+    /** The module's <style> block (with the CSP nonce), for signed-in users only. */
+    public static function styles()
+    {
+        if (!auth()->check()) {
+            return '';
+        }
+        return view('sr_replies::partials.styles')->render();
+    }
+
     /** JS that adds the toolbar button. Empty when nobody is signed in. */
     public static function editorScript()
     {
@@ -68,6 +82,7 @@ class SavedRepliesServiceProvider extends ServiceProvider
             'picker_url' => route('sr_replies.picker'),
             'render_url' => url('/sr/saved-replies'),
             'manage_url' => route('sr_replies.index'),
+            'create_url' => route('sr_replies.create'),
         ])->render();
     }
 

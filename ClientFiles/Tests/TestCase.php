@@ -19,11 +19,18 @@ abstract class TestCase extends \FreeScoutModules\Harness\TestCase
         config(['cache.default' => 'array']);
         \Cache::flush();
         Assigner::$afterLock = null;
+        \Modules\ClientFiles\Services\DueDates::$now = null;
+        \Modules\ClientFiles\Http\Controllers\ClientFilesController::resetOnce();
     }
 
     protected function tearDown(): void
     {
         Assigner::$afterLock = null;
+        \Modules\ClientFiles\Services\DueDates::$now = null;
+        foreach ($this->hookListeners as [$name, $fn]) {
+            \Eventy::removeAction($name, $fn, 10);
+        }
+        $this->hookListeners = [];
         if ($this->originalRequest) {
             $this->app->instance('request', $this->originalRequest);
             \Illuminate\Support\Facades\Facade::clearResolvedInstance('request');
@@ -87,6 +94,38 @@ abstract class TestCase extends \FreeScoutModules\Harness\TestCase
         $this->app->instance('request', $request);
         \Illuminate\Support\Facades\Facade::clearResolvedInstance('request');
         return $request;
+    }
+
+    private $hookListeners = [];
+
+    /**
+     * Record every clientfiles.* hook fired from now until the test ends.
+     * Returns an ArrayObject of [hook name, args...] entries.
+     */
+    protected function recordHooks()
+    {
+        $log = new \ArrayObject();
+        foreach (['clientfiles.file_opened' => 2, 'clientfiles.stage_changed' => 4,
+            'clientfiles.owner_changed' => 4, 'clientfiles.due_date_changed' => 4] as $name => $n) {
+            $fn = function (...$args) use ($log, $name) {
+                $log[] = array_merge([$name], $args);
+            };
+            \Eventy::addAction($name, $fn, 10, $n);
+            $this->hookListeners[] = [$name, $fn];
+        }
+        return $log;
+    }
+
+    /** Only the entries of one hook, without the name. */
+    protected function hooksNamed($log, $name)
+    {
+        $out = [];
+        foreach ($log as $entry) {
+            if ($entry[0] === $name) {
+                $out[] = array_slice($entry, 1);
+            }
+        }
+        return $out;
     }
 
     protected function eventTexts($file)

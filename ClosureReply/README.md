@@ -22,6 +22,15 @@ The settings page has a Preview button. It renders the subject and message for t
 
 When a mailbox has no closures and no office hours, the module does nothing for it.
 
+How the settings page works:
+
+- Closures are rows of two date pickers and a label. Each row shows its length in days, or a warning when the last day is before the first. The bin button removes a row and moves the cursor to the next one. Add closure adds an empty row and puts the cursor in it. The server still checks every row when you save.
+- Office hours are a weekly grid with an Open switch per day and opening and closing times. "Use Monday's hours for every open day" copies Monday's times to the other open days.
+- The variable buttons under the message insert a variable where the cursor is, in the subject or the message. Both fields show how many characters are used.
+- Preview shows the notice as an email, with the From name, subject and message, and says whether the office is closed at that moment and when it reopens.
+- A side panel lists the closures coming up, with their length and how soon they start, and the next 10 open and close changes.
+- The Save button stays at the bottom of the screen, and a note appears next to it when there are unsaved changes.
+
 ## When a notice is sent
 
 A notice is sent only when all of these are true:

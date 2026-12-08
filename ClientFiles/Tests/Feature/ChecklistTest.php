@@ -277,7 +277,7 @@ class ChecklistTest extends TestCase
         $html = $this->ctl()->board($req)->render();
 
         $card = $this->card($html, $file->id);
-        $this->assertStringContainsString('waiting 4 days', $card);
+        $this->assertStringContainsString('Waiting 4 days', $card);
         $this->assertStringContainsString('2 outstanding', $card);
     }
 
@@ -291,7 +291,7 @@ class ChecklistTest extends TestCase
         $card = $this->card($this->ctl()->board($req)->render(), $file->id);
 
         $this->assertStringNotContainsString('outstanding', $card);
-        $this->assertStringNotContainsString('waiting', $card);
+        $this->assertStringNotContainsString('aiting', $card);
     }
 
     private function card($html, $file_id)
@@ -320,7 +320,7 @@ class ChecklistTest extends TestCase
         $this->assertStringContainsString('&lt;img src=x', $html);
         $this->assertStringNotContainsString('<img src=x', $html);
         // The item rows live inside the collapsed <details>, not in the bar's first row.
-        $this->assertLessThan(strpos($html, 'cf-items'), strpos($html, '<summary'));
+        $this->assertLessThan(strpos($html, 'class="cf-items"'), strpos($html, '<summary'));
         $this->assertSame(substr_count($html, '<script'), preg_match_all('/<script\s+nonce="[^"]+"/', $html));
     }
 
@@ -337,7 +337,7 @@ class ChecklistTest extends TestCase
         $html = $this->bar($conv);
 
         $this->assertStringContainsString('Waiting on client 1 day', $html);
-        $this->assertMatchesRegularExpression('/class="btn btn-default btn-xs cf-reminder"\s+disabled/', $html);
+        $this->assertMatchesRegularExpression('/class="btn btn-default btn-sm cf-reminder"\s+disabled/', $html);
         $this->assertStringContainsString('Stop waiting on client', $html);
     }
 

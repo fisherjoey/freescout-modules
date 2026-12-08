@@ -6,8 +6,9 @@ A FreeScout module for reusable reply snippets. Staff save a reply once and inse
 
 - A saved reply has a name and a body. The body is edited with the same editor FreeScout uses for mailbox signatures, so it allows the same formatting.
 - A reply is either personal, visible only to the person who made it, or shared with a mailbox, visible to everyone who can access that mailbox.
-- The reply and note editor in a conversation gets a speech-bubble button. It opens a list of your personal replies and the shared replies of that conversation's mailbox. Type to filter by name, then click a reply (or press Enter for the first match) to insert it at the cursor.
-- Manage > Saved Replies (`/sr/saved-replies`) lists your replies and lets you create, edit and delete the ones you are allowed to change. Plain users get the Manage menu for this link.
+- The reply and note editor in a conversation gets a speech-bubble button. It opens a dialog with your personal replies ("Your replies") and the shared replies of that conversation's mailbox ("Shared with this mailbox") on the left, and a preview of the chosen reply on the right. The preview is the reply exactly as it will be inserted, with the variables filled in for this conversation. Type to filter by name. Use the arrow keys to choose and Enter to insert, or click a reply and then Insert reply (double-click also inserts). Escape closes the dialog. The reply goes in at the cursor. If the list or a preview cannot load, the dialog says so and offers to try again.
+- Manage > Saved Replies (`/sr/saved-replies`) lists your personal and shared replies in one table, with a Personal or Shared badge and the mailbox. A search box filters by name and text, and buttons show all, personal or shared replies. You can create, edit and delete the replies you are allowed to change; others show "View only". Delete asks for confirmation in a dialog. With no replies yet, the page shows a short explanation and a Create button. Plain users get the Manage menu for this link.
+- The create and edit form has an "Insert variable" menu with plain names (Client, You, Mailbox, Conversation) that puts the variable at the cursor, a line under "Visible to" that says in plain words who can see and change the reply, and a live preview. The preview fills in a sample client (Alex Martin), your own details and the chosen mailbox, and marks variables it does not know. It only shows text and simple formatting; the saved body is still cleaned on the server as before.
 - FreeScout's own variables work in the body, the ones core fills in for mailbox signatures: `{%customer.fullName%}`, `{%customer.firstName%}`, `{%customer.lastName%}`, `{%customer.email%}`, `{%customer.company%}`, `{%user.fullName%}`, `{%user.firstName%}`, `{%user.lastName%}`, `{%user.email%}`, `{%user.phone%}`, `{%user.jobTitle%}`, `{%user.photoUrl%}`, `{%mailbox.name%}`, `{%mailbox.email%}`, `{%mailbox.fromName%}`, `{%conversation.number%}`, `{%subject%}`, and the `,fallback=` form. They are filled in when the reply is inserted, using the current conversation and the signed-in user. Variables added by other modules through the `mail_vars.replace` filter also work. Unknown variables are left as typed so you can see and fix them before sending.
 
 ## Permissions
@@ -20,6 +21,8 @@ A FreeScout module for reusable reply snippets. Staff save a reply once and inse
 - Deleting a user deletes their personal replies. Deleting a mailbox deletes its shared replies.
 
 ## Security
+
+- The module's styles are printed once per page in core's `layout.head` hook, with the page's CSP nonce, for signed-in users only. The editor script still runs inside core's own nonce'd script block.
 
 - Bodies are cleaned on save the way core cleans mailbox auto-replies and signatures: HTML Purifier with core's whitelist, then core's dangerous-tag strip. Scripts, event handlers, `javascript:` links, iframes, forms and inputs are removed.
 - Variable values (a customer's name, for example) are HTML-escaped when inserted, the same as in signatures.

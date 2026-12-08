@@ -142,10 +142,10 @@ class StageEditorTest extends TestCase
 
         $html = $this->ctl()->board($req)->render();
 
-        $this->assertStringContainsString('Auto: Abby Test', $html);
+        $this->assertStringContainsString('Named person: Abby Test', $html);
         $this->assertStringContainsString('Round robin: &lt;i&gt;Eve&lt;/i&gt; Test, Abby Test', $html);
         $this->assertStringContainsString('Least loaded: nobody', $html);
-        $this->assertMatchesRegularExpression('/cf-mode-label[^>]*>\s*Pool\s*</', $html);
+        $this->assertMatchesRegularExpression('/cf-mode-label[^>]*>(<span[^>]*><\/span>)?Pool: anyone can take it</', $html);
         $this->assertStringNotContainsString('<i>Eve</i>', $html);
     }
 
@@ -160,6 +160,6 @@ class StageEditorTest extends TestCase
 
         $this->assertMatchesRegularExpression('/<option value="least_loaded"\s+selected/', $html);
         $this->assertMatchesRegularExpression('/value="' . $a->id . '"\s+checked/', $html);
-        $this->assertMatchesRegularExpression('/<script\s+nonce="[^"]+">\s*\(function \(\) \{\s*var rows/', $html);
+        $this->assertMatchesRegularExpression('/<script\s+nonce="[^"]+">\s*\(function \(\) \{\s*var form/', $html);
     }
 }

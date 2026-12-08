@@ -120,4 +120,30 @@ class ControllerTest extends TestCase
         $this->expectException(\Illuminate\Database\Eloquent\ModelNotFoundException::class);
         $this->ctl()->settings(987654);
     }
+
+    public function test_settings_form_live_preview_data_and_nonce()
+    {
+        $mb = $this->makeMailbox();
+        $this->configure($mb, 'TAX-{YYYY}-{number:4}', ['match_subject' => 0]);
+        \Auth::login($this->makeUser(true));
+        $data = $this->ctl()->settings($mb->id)->getData();
+        $this->assertSame(['YYYY', 'YY', 'MM'], array_keys($data['date_parts']));
+        $html = view('ticketnumber::partials.form', $data + ['errors' => new \Illuminate\Support\ViewErrorBag()])->render();
+        $nonce = \Helper::cspNonceAttr();
+        $this->assertStringContainsString('<style ' . $nonce . '>', $html);
+        $this->assertStringContainsString('<script ' . $nonce . '>', $html);
+        $this->assertSame(1, substr_count($html, '<script'));
+        $this->assertStringContainsString('<span class="tn-next-ref tn-mono">' . e($data['preview']) . '</span>', $html);
+        // Subject matching stays off by default and the warning is hidden until it is switched on.
+        $this->assertStringNotContainsString('name="match_subject" value="1" checked', $html);
+        $this->assertStringContainsString('class="tn-risk "', $html);
+    }
+
+    public function test_list_css_hook_carries_the_nonce()
+    {
+        ob_start();
+        Hooks::css();
+        $css = ob_get_clean();
+        $this->assertStringStartsWith('<style' . \Helper::cspNonceAttr() . '>', $css);
+    }
 }

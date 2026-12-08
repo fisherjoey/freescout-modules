@@ -4,13 +4,17 @@ A FreeScout module for putting free-form tags on conversations. Staff tag a conv
 
 ## What it does
 
-- Under the subject of each conversation there is a row of tag chips and an "Add tag" box. The box suggests tags you can already see (see Permissions) as you type. Clicking a chip lists every conversation with that tag, and the × on a chip removes it.
+- Under the subject of each conversation there is a row of tag chips and an "Add tag" box. Click the box to list the tags you are allowed to see (see Permissions), or type to narrow the list. Use the arrow keys and Enter, or click, to add one. If the name is new, the last row offers to create it, and Enter on a name nobody has used yet creates it too. Escape closes the list. The list is built by the module, so it looks and works the same in every browser.
+- Clicking a chip's name lists every conversation with that tag. The × button on a chip removes the tag. From the keyboard, Backspace in the empty box moves to the last chip's × button, Backspace or Delete there removes that tag, and the left and right arrow keys move between chips.
+- Adding and removing happen without reloading the page, so a reply you are writing stays as it is. The history line for the change appears the next time the conversation is opened.
+- When a conversation gets close to the limit, a counter shows how many tags it has. At the limit the box is replaced by a message that says to remove a tag first.
 - Tags are shared by all mailboxes. Names are unique ignoring case, so "Urgent" and "urgent" are the same tag. The module keeps the first spelling until an admin renames it.
-- Each tag can have a colour from a fixed palette (red, orange, yellow, green, teal, blue, purple, pink), or the default grey.
+- Each tag can have a colour from a fixed palette (red, orange, yellow, green, teal, blue, purple, pink), or the default grey. Chips are drawn with a light background and dark text of that colour, so the text stays readable (WCAG AA contrast). The JSON endpoints still return the tag's main colour as before.
 - Conversation lists (folders, search results, customer profiles) show the tags in front of the subject. The module loads the tags for a whole page in one query.
-- Search has a "tag" filter. It combines with FreeScout's other filters and the search text. Search results only include conversations in mailboxes the user can see, because the module adds to FreeScout's own search query.
+- Search has a "tag" filter with the same kind of list as the "Add tag" box. It combines with FreeScout's other filters and the search text. Search results only include conversations in mailboxes the user can see, because the module adds to FreeScout's own search query.
 - Adding or removing a tag adds a line to the conversation history, like the ones for status and assignee changes ("Ann added the tag Missing T4").
-- Admins get Manage > Tags. It lists every tag with the number of conversations, and has rename, colour, merge and delete. Merging moves every conversation from one tag to the other and deletes the first. If you rename a tag to a name another tag already has, the module refuses; merge the two tags instead.
+- Admins get Manage > Tags. It lists every tag with the number of conversations. Rename edits the name in place (Escape cancels). The colour button opens a palette of named colours. Merge opens a dialog in two steps: first choose the tag to merge into, then confirm a summary that says how many conversations move and that the first tag is deleted. Delete opens a dialog that says how many conversations lose the tag. Merging moves every conversation from one tag to the other and deletes the first. If you rename a tag to a name another tag already has, the module refuses; merge the two tags instead.
+- The module's styles are printed once per page in core's `layout.head` hook, with the page's CSP nonce, for signed-in users only. Every inline script carries the nonce too.
 - When FreeScout merges two conversations, the surviving one gets the other's tags. When a conversation is deleted for good, its tags are removed from it.
 
 ## Permissions

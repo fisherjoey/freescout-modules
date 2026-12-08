@@ -53,11 +53,11 @@ class ControllerTest extends TestCase
         $mb = $this->makeMailbox();
         \Auth::login($this->agent([$mb]));
         $tabs = $this->ctl()->show($this->get(), 'volume')->getData()['tabs'];
-        $this->assertSame(['volume', 'response', 'customers'], array_keys($tabs));
+        $this->assertSame(['volume', 'response', 'customers', 'duedates'], array_keys($tabs));
 
         \Auth::login($this->admin());
         $tabs = $this->ctl()->show($this->get(), 'volume')->getData()['tabs'];
-        $this->assertSame(['volume', 'response', 'workload', 'customers', 'clientfiles'], array_keys($tabs));
+        $this->assertSame(['volume', 'response', 'workload', 'customers', 'clientfiles', 'stages', 'capacity', 'duedates'], array_keys($tabs));
     }
 
     public function test_every_report_renders_for_admin()

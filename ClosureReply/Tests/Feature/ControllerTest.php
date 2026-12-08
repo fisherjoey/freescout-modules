@@ -231,4 +231,33 @@ class ControllerTest extends TestCase
             $this->assertNull(ClosureReplyController::parseLocal($bad, $tz), $bad);
         }
     }
+
+    public function test_page_markup_nonce_side_timeline_and_escaping()
+    {
+        $mb = $this->configure($this->makeMailbox(), ['closures' => [
+            ['start' => '2026-12-24', 'end' => '2027-01-05', 'label' => '<b>Break</b>'],
+            ['start' => '2026-01-01', 'end' => '2026-01-02', 'label' => 'Long gone'],
+        ]]);
+        \Auth::login($this->makeUser(true));
+        $this->clockAt('2026-12-21 09:00');
+        $data = $this->ctl()->settings($mb->id)->getData();
+        $this->assertSame('2026-12-21', $data['today']);
+        $this->assertSame('Mon, Dec 21, 2026', $data['transitions'][0]['day']);
+        $this->assertSame('10:00 AM', $data['transitions'][0]['time']);
+        $html = $this->render($data);
+        $nonce = \Helper::cspNonceAttr();
+        $this->assertStringContainsString('<style ' . $nonce . '>' . "\n.cr {", $html);
+        $this->assertStringContainsString('<script ' . $nonce . '>', $html);
+        $this->assertSame(1, substr_count($html, '<script'), 'one inline script');
+        $this->assertSame(1, substr_count($html, '<style'), 'one inline style');
+        // Side timeline: the coming closure, escaped, with its length and start; past ones counted.
+        $this->assertStringNotContainsString('<b>Break</b>', $html);
+        $this->assertStringContainsString('<span class="cr-up-label">&lt;b&gt;Break&lt;/b&gt;</span>', $html);
+        $this->assertStringContainsString('13 days', $html);
+        $this->assertStringContainsString('Starts in 3 days', $html);
+        $this->assertStringContainsString('1 past closure is not shown.', $html);
+        // Rows added in the browser come from an inert template, not a copy of a filled row.
+        $this->assertStringContainsString('<template id="cr-row-template">', $html);
+        $this->assertStringContainsString('aria-label="Remove closure 1"', $html);
+    }
 }

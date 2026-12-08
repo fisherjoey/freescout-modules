@@ -2,7 +2,7 @@
     "name": "SavedReplies",
     "alias": "savedreplies",
     "description": "Saved replies: reusable reply snippets, personal or shared per mailbox, inserted from the conversation editor.",
-    "version": "0.1.1",
+    "version": "0.2.0",
     "detailsUrl": "",
     "author": "SyncedTech",
     "authorUrl": "",

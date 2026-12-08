@@ -64,6 +64,8 @@ Settings are per mailbox and admin-only.
 | Customer emails | Add `[reference]` to the subject of replies and auto replies sent to customers. |
 | Reply matching | Subject matching, described above. Off unless ticked. |
 
+The settings page shows the next reference as you type the format, using the next number and today's date. If the format has a problem, the same problems the server would report are listed under the field. The tokens are listed in a table, and clicking one adds it to the format. If you type a next number lower than the current one, the page warns you before you save. Turning on subject matching shows a plain warning about the risk next to the switch. The server checks everything again when you save, and nothing is saved if a check fails.
+
 Tokens:
 
 | Token | Output |

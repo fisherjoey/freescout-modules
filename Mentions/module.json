@@ -2,7 +2,7 @@
     "name": "Mentions",
     "alias": "mentions",
     "description": "Mention teammates with @ in internal notes. Mentioned users get a bell notification and an email through FreeScout's own notification path.",
-    "version": "0.1.1",
+    "version": "0.2.0",
     "detailsUrl": "",
     "author": "SyncedTech",
     "authorUrl": "",

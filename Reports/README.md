@@ -1,8 +1,18 @@
 # Reports for FreeScout
 
-A FreeScout module that adds a read-only Reports page to the top menu. It shows conversation volume, response times, workload by person, the busiest customers and, when the Client Files module is installed, how client files are moving through their stages. Every report can be downloaded as CSV.
+A FreeScout module that adds a read-only Reports page to the top menu. It shows conversation volume, response times, workload by person, the busiest customers and, when the Client Files module is installed, how client files are moving through their stages, how long each stage takes, how much each person is carrying, and which files are due soon. Every report can be downloaded as CSV.
 
 The page loads no external scripts, stylesheets or fonts, and the chart is inline SVG, so it works on a LAN with no internet access.
+
+## Using the page
+
+Pick a period with the buttons at the top (Last 7 days, Last 30 days, This month or Custom), or type dates in From and To. Picking a period fills in its dates, and changing a date switches the period to Custom. Nothing changes until you press Show report, and the page tells you when there are changes waiting.
+
+Every report except Client files starts with four numbers for the period: conversations created, conversations closed, the median time to a first reply, and how many customer conversations are still waiting for a first reply. They use the same rules as the Volume and Response times reports below, so they always match those reports and their CSV files. The date range is written out in words above them, with the mailbox and time zone.
+
+The Volume chart shows created and closed conversations side by side for each day. Ranges longer than 62 days are drawn as two lines instead. Point at a day, or click the chart and use the arrow keys, to see that day's exact numbers. "Show the numbers for each day" opens the same numbers as a table. Workload, Busiest customers and Client files draw a bar next to each number so the rows are easy to compare. In the stuck files list, the days in stage are shown as a chip; files that have waited twice the limit or more get a red chip with a warning sign and the words "twice the limit or more" for screen readers.
+
+Each report has a Print button. The printed page leaves out the menus, filters and buttons, and includes the day-by-day table.
 
 ## Filters
 
@@ -13,7 +23,7 @@ A URL parameter in the wrong shape, such as `preset[]=1`, is ignored and its def
 
 ## Who sees what
 
-Any logged-in user can open Volume, Response times and Busiest customers. Their numbers only include conversations in mailboxes they can access. Workload by person and Client files are for admins only.
+Any logged-in user can open Volume, Response times, Busiest customers and Due dates. Their numbers only include conversations in mailboxes they can access, and Due dates only includes client files they can open (see below). Workload by person, Client files, Time in stages and Capacity by person are for admins only: other users do not see their tabs and get a 403 if they open the address.
 
 A user with the FreeScout permission "User can see only assigned conversations" gets the same three reports, but every number, customer name and CSV row covers only the conversations FreeScout lets that user open: conversations assigned to them, or created by them, in mailboxes they can access. This is the rule in FreeScout's `ConversationPolicy::checkIsOnlyAssigned`, and it is applied in the one method every conversation query goes through, so no report or CSV can skip it. The page says that the numbers are limited this way. Admins are never restricted (FreeScout ignores the permission for admins), and the permission also applies when it is set for all users at once.
 
@@ -74,9 +84,64 @@ It is a snapshot of right now. It ignores the period, and since client files are
 - Average days in stage: for open files, the average time since they entered their current stage, in days with one decimal. Files without a stage-change time use their creation time.
 - Stuck files: open files that have been in their current stage for N whole days or more. N defaults to 5 (the Client Files board also turns red at 5 days) and can be set from 1 to 365 with `stuck_days` in the URL or the box on the page.
 
+### Time in stages, Capacity by person and Due dates (need Client Files 0.4.0 or later)
+
+These three reports read the due dates and the stage history that Client Files 0.4.0 added. If anything they read is missing, the page lists it (for example `cf_stage_history (table)` or `cf_files.due_date`), says that it comes with Client Files 0.4.0 or later, and the CSV links return 404. If Client Files is not installed at all, the page says so. The report never queries a table or column that is not there.
+
+They read:
+
+- `cf_stages`: `id`, `name`, `position`, `is_final`.
+- `cf_files`: `id`, `customer_id`, `label`, `stage_id`, `owner_user_id`, `closed_at`, `created_at`, `due_date` (and `stage_changed_at` when it exists).
+- `cf_stage_history`: `file_id`, `stage_id`, `entered_at`, `left_at`, and `owner_user_id` (who owned the file when it left the stage). One row is one visit: a file that goes back to an earlier stage gets a new row.
+- `cf_file_conversations`, for the Due dates scoping below.
+
+The reports use these terms:
+
+- A *visit* is one stay of a file in one stage, from `entered_at` to `left_at`. A visit with no `left_at` is still open: the file is there now.
+- An *open file* is a file that is not closed and not in a final stage (a stage marked `is_final`, such as Complete).
+- A file is *completed* in a period when it entered a final stage during the period. If it did that more than once, the last time counts.
+- *Today* is today's date in your own FreeScout time zone, and due dates are compared with it as plain dates.
+
+#### Time in stages (admins)
+
+Shows where files wait, using every visit that started in the period.
+
+- Median and 90th percentile days per stage: calendar days from entering to leaving, counted over finished visits only. They use the same median and nearest-rank percentile as Response times. Visits still open are not in these numbers; they are counted under "Still in stage", with their average age so far. A file that went Prep, Review, Prep counts as two Prep visits.
+- Slowest stage: the stage with the highest median. A tie goes to the higher 90th percentile. The chart draws it in orange with the words "Slowest stage" next to its name, and the table gives it a "Slowest" tag, so colour is never the only clue.
+- Final stages are left out of the chart and the table, because a file stays in them once it is done.
+- Files completed: files completed in the period, and the median days from each file's first visit to any stage (which may be before the period) to the moment it was completed.
+
+When the history table is empty (a new install, or files that have not moved yet) the page says so instead of drawing an empty chart.
+
+#### Capacity by person (admins)
+
+Shows how much each person is carrying: one row per user who is not deleted, plus an Unassigned row for files and visits with no owner.
+
+Right now, ignoring the period:
+
+- Open files: open files the person owns (`cf_files.owner_user_id`).
+- Late: of those, files whose due date is before today. A file due today is not late.
+- Due within 7 days: files due today or in the next 7 days.
+- Average days in current stage: counted from `stage_changed_at`, or from `created_at` when that column is missing, like the Client files report.
+
+For the period:
+
+- Completed: files completed in the period, credited to whoever owned the file when it left its last stage before the final one (`owner_user_id` on that history row).
+- Stages finished and their median days: visits that ended in the period (final stages left out), credited to the `owner_user_id` on the history row.
+
+If `cf_stage_history.owner_user_id` is missing, the page says so and leaves those three columns empty; the right-now columns still work.
+
+Peak weeks: how many files entered one stage in each week of the period, so the seasonal wave shows. Weeks start on Monday in your time zone, and the first and last weeks can be cut short by the period. A file that enters the stage twice in one week counts once that week. The stage is "Prep" when a stage of that name exists, otherwise the first stage that is not final; you can pick another stage on the page (`stage` in the URL). Every week that ties for the highest count is highlighted.
+
+#### Due dates (everyone)
+
+A snapshot of open files by due date: late, due in 7 days (today included), due in 8 to 30 days, later, and no due date, per stage, plus the 25 open files with the earliest due dates. Days left are shown as words ("3 days late", "Due today", "Due in 5 days") and as a chip, red with a warning sign when late. The CSV has the same words in a Status column next to the number.
+
+Who sees what: admins see every open file. Everyone else sees only the files Client Files itself lets them open (`FileService::scopeAccessible`): files with at least one conversation, all of which they can view. That rule follows FreeScout's own, so it covers mailboxes they are not in, archived mailboxes, and "User can see only assigned conversations". A file with no conversations is admins only, as on the Client Files board. If the Client Files code cannot be loaded, non-admins see a message instead of numbers. Picking a mailbox shows only files with a conversation in that mailbox.
+
 ## CSV export
 
-Each report has a Download CSV button that uses the same filters as the page. Client files has two downloads, one for stages and one for stuck files. The files are UTF-8 with a byte order mark so Excel reads accents correctly, and use comma separators and CRLF line endings (RFC 4180). A text value that starts with `=`, `+`, `-`, `@`, a tab or a carriage return (ignoring leading spaces) gets a single quote added in front, so a spreadsheet shows it as text and does not run it as a formula. Numbers the module computes are written as they are.
+Each report has a Download CSV button that uses the same filters as the page. Client files has two downloads, one for stages and one for stuck files. Capacity by person also has one for the peak weeks, and Due dates has one for the counts by stage and one for the urgent files. The Due dates file is named after today's date, because it is a snapshot. The files are UTF-8 with a byte order mark so Excel reads accents correctly, and use comma separators and CRLF line endings (RFC 4180). A text value that starts with `=`, `+`, `-`, `@`, a tab or a carriage return (ignoring leading spaces) gets a single quote added in front, so a spreadsheet shows it as text and does not run it as a formula. Numbers the module computes are written as they are.
 
 ## How it is computed
 
@@ -114,6 +179,11 @@ Run it from this folder inside the FreeScout container. The clock is fixed in th
 - Timestamps for the volume chart are loaded into PHP. That is fine for a few thousand conversations in a period. A very busy help desk running year-long ranges will find it slow.
 - A conversation that moved to another mailbox counts in its current mailbox.
 - Imported conversations count by the creation time FreeScout gave them.
+- Time in stages, Capacity by person and Due dates load the stage history rows and open files of the period into PHP. That is fine for tens of thousands of rows.
+- Those three reports count calendar days, not business days, and a due date has no time of day.
+- Stage history only exists from the moment Client Files 0.4.0 was installed. Client Files then gives each existing file one open visit for the stage it is in, starting when it last changed stage, so earlier moves are not in these reports.
+- Capacity by person credits work to the owner recorded on each history row. Work done by someone who was not the owner at that moment is credited to the owner.
+- FreeScout run with a table prefix: Client Files' own access query names a column without the prefix, so for non-admins Due dates builds the same rule itself, with the prefix applied, instead of calling Client Files. A test checks that both give the same files.
 - The interface text is English only.
 
 ## License

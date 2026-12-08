@@ -25,6 +25,15 @@ class ReportService
     /** @var array|null Override for the ClientFiles column listing; null means ask the database. */
     protected $clientFilesColumnsOverride = null;
 
+    /** @var array Overrides for table checks, [table => bool]; missing keys ask the database. */
+    protected $tablesOverride = [];
+
+    /** @var array Overrides for column listings of tables other than cf_files and cf_stages. */
+    protected $columnsOverride = [];
+
+    /** @var bool|null Override for "is the Client Files access rule loaded"; null means check the class. */
+    protected $accessRuleOverride = null;
+
     public function setNow(?Carbon $now)
     {
         $this->now = $now ? $now->copy() : null;
@@ -452,5 +461,116 @@ class ReportService
             }
         }
         return $missing;
+    }
+
+    /** Inject whether a table exists (tests). Null forgets the override. */
+    public function setTableAvailable($table, ?bool $available)
+    {
+        if ($available === null) {
+            unset($this->tablesOverride[$table]);
+        } else {
+            $this->tablesOverride[$table] = $available;
+        }
+        return $this;
+    }
+
+    /** Inject the column listing of a table other than cf_files and cf_stages (tests). */
+    public function setTableColumns($table, ?array $columns)
+    {
+        if ($columns === null) {
+            unset($this->columnsOverride[$table]);
+        } else {
+            $this->columnsOverride[$table] = $columns;
+        }
+        return $this;
+    }
+
+    public function setFileAccessRuleAvailable(?bool $available)
+    {
+        $this->accessRuleOverride = $available;
+        return $this;
+    }
+
+    /** True when Client Files' own access rule (FileService::scopeAccessible) can be called. */
+    public function fileAccessRuleAvailable()
+    {
+        if ($this->accessRuleOverride !== null) {
+            return $this->accessRuleOverride;
+        }
+        return class_exists('Modules\\ClientFiles\\Services\\FileService')
+            && method_exists('Modules\\ClientFiles\\Services\\FileService', 'scopeAccessible');
+    }
+
+    protected function tableAvailable($table)
+    {
+        if (array_key_exists($table, $this->tablesOverride)) {
+            return $this->tablesOverride[$table];
+        }
+        return \Schema::hasTable($table);
+    }
+
+    /** Column names of a table, through the same overrides the report checks use. */
+    public function tableColumns($table)
+    {
+        return $this->columnsOf($table);
+    }
+
+    protected function columnsOf($table)
+    {
+        if ($table === 'cf_files' || $table === 'cf_stages') {
+            return $this->clientFilesColumns()[$table];
+        }
+        if (array_key_exists($table, $this->columnsOverride)) {
+            return $this->columnsOverride[$table];
+        }
+        return \Schema::getColumnListing($table);
+    }
+
+    /**
+     * What a client file report (FileReports::NEEDS) needs that this
+     * database does not have: null when Client Files is not installed at all,
+     * otherwise a list of "table (table)" and "table.column" entries, empty
+     * when everything is there. Columns of a missing table are not listed.
+     */
+    public function fileReportMissing($report)
+    {
+        if (!$this->clientFilesAvailable()) {
+            return null;
+        }
+        $missing = [];
+        foreach (FileReports::NEEDS[$report] as $table => $cols) {
+            if ($table !== 'cf_files' && $table !== 'cf_stages' && !$this->tableAvailable($table)) {
+                $missing[] = $table . ' (table)';
+                continue;
+            }
+            $have = $this->columnsOf($table);
+            foreach ($cols as $c) {
+                if (!in_array($c, $have, true)) {
+                    $missing[] = $table . '.' . $c;
+                }
+            }
+        }
+        return $missing;
+    }
+
+    /** col() for FileReports. */
+    public function colRef($column)
+    {
+        return $this->col($column);
+    }
+
+    public function timeInStages(Filters $f)
+    {
+        return (new FileReports($this))->timeInStages($f);
+    }
+
+    public function capacity(Filters $f)
+    {
+        return (new FileReports($this))->capacity($f);
+    }
+
+    public function dueDates(Filters $f, $user)
+    {
+        return (new FileReports($this))->dueDates($f, $user);
     }
 }

@@ -1,0 +1,23 @@
+{
+    "name": "syncedtech/filealerts",
+    "description": "Alerts and digests for the Client files module of FreeScout.",
+    "license": "AGPL-3.0-or-later",
+    "authors": [
+        {
+            "name": "SyncedTech"
+        }
+    ],
+    "extra": {
+        "laravel": {
+            "providers": [
+                "Modules\\FileAlerts\\Providers\\FileAlertsServiceProvider"
+            ],
+            "aliases": {}
+        }
+    },
+    "autoload": {
+        "psr-4": {
+            "Modules\\FileAlerts\\": ""
+        }
+    }
+}

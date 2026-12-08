@@ -115,9 +115,16 @@ class ClosureReplyController extends Controller
             $schedule = Settings::schedule($config);
             $nothing = $schedule->isEmpty();
             foreach ($schedule->transitions($from, self::TRANSITIONS) as $t) {
-                $transitions[] = ['at' => $schedule->formatAdmin($t['at']), 'open' => $t['open']];
+                $transitions[] = [
+                    'at' => $schedule->formatAdmin($t['at']),
+                    'open' => $t['open'],
+                    // Display only: the same moment, split for the timeline.
+                    'day' => self::local($t['at'], 'D, M j, Y'),
+                    'time' => self::local($t['at'], 'g:i A'),
+                ];
             }
         }
+        $today = $tz_valid ? self::local(Clock::now(), 'Y-m-d') : null;
         if ($preview_at === '' && $tz_valid) {
             $preview_at = (new \DateTimeImmutable('@' . Clock::now()))->setTimezone(new \DateTimeZone(Settings::timezoneName()))->format('Y-m-d\TH:i');
         }
@@ -138,7 +145,14 @@ class ClosureReplyController extends Controller
             'max_body' => Template::MAX_BODY,
             'max_label' => Settings::MAX_LABEL,
             'days' => Settings::DAYS,
+            'today' => $today,
         ]);
+    }
+
+    /** A timestamp in the instance time zone, for display. */
+    private static function local($ts, $format)
+    {
+        return (new \DateTimeImmutable('@' . $ts))->setTimezone(new \DateTimeZone(Settings::timezoneName()))->format($format);
     }
 
     protected function adminOnly()

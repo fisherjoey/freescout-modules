@@ -23,44 +23,215 @@ class Checklist
 
     const MAX_NAME = 150;
 
-    // Default items (admin page)
+    // Templates (return types) and their default items (admin page)
 
-    public static function defaults()
+    const MAX_TEMPLATE_NAME = 100;
+
+    public static function templates()
     {
-        return \DB::table('cf_checklist_defaults')->orderBy('position')->orderBy('id')->get();
+        return \DB::table('cf_checklist_templates')->orderBy('position')->orderBy('id')->get();
     }
 
-    /** Replace the default list with $names, in order. Blank names are dropped. */
-    public static function saveDefaults(array $names)
+    public static function template($id)
+    {
+        return $id ? \DB::table('cf_checklist_templates')->where('id', (int) $id)->first() : null;
+    }
+
+    /** The template new files get. There is always one: if none is marked, the first is. */
+    public static function defaultTemplate()
+    {
+        $t = \DB::table('cf_checklist_templates')->orderBy('is_default', 'desc')->orderBy('position')->orderBy('id')->first();
+        if (!$t) {
+            $id = \DB::table('cf_checklist_templates')->insertGetId([
+                'name' => 'Default', 'is_default' => 1, 'position' => 1, 'created_at' => now(), 'updated_at' => now(),
+            ]);
+            $t = self::template($id);
+        }
+        return $t;
+    }
+
+    /** Items of a template (the default template when none is given). */
+    public static function defaults($template = null)
+    {
+        $template = $template ?: self::defaultTemplate();
+        return \DB::table('cf_checklist_defaults')->where('template_id', $template->id)->orderBy('position')->orderBy('id')->get();
+    }
+
+    /** Clean a list of item names: trimmed, no blanks, no repeats, capped. */
+    public static function cleanNames(array $names)
     {
         $clean = [];
         foreach ($names as $n) {
-            $n = trim((string) $n);
+            $n = mb_substr(trim((string) $n), 0, self::MAX_NAME);
             if ($n !== '' && !in_array($n, $clean, true)) {
-                $clean[] = mb_substr($n, 0, self::MAX_NAME);
+                $clean[] = $n;
             }
         }
-        \DB::table('cf_checklist_defaults')->delete();
+        return $clean;
+    }
+
+    /** Replace a template's items (the default template when none is given) with $names, in order. */
+    public static function saveDefaults(array $names, $template = null)
+    {
+        $template = $template ?: self::defaultTemplate();
+        $clean = self::cleanNames($names);
+        \DB::table('cf_checklist_defaults')->where('template_id', $template->id)->delete();
         foreach ($clean as $i => $n) {
             \DB::table('cf_checklist_defaults')->insert([
-                'name' => $n, 'position' => $i + 1, 'created_at' => now(), 'updated_at' => now(),
+                'name' => $n, 'position' => $i + 1, 'template_id' => $template->id, 'created_at' => now(), 'updated_at' => now(),
             ]);
         }
         return $clean;
     }
 
-    /** Give a newly opened file a copy of the default items. */
+    protected static function cleanTemplateName($name, $except_id = null)
+    {
+        $name = mb_substr(trim((string) $name), 0, self::MAX_TEMPLATE_NAME);
+        if ($name === '') {
+            throw new \DomainException('Give the checklist a name.');
+        }
+        $taken = \DB::table('cf_checklist_templates')->whereRaw('lower(name) = ?', [mb_strtolower($name)])
+            ->when($except_id, function ($q) use ($except_id) {
+                $q->where('id', '!=', (int) $except_id);
+            })->exists();
+        if ($taken) {
+            throw new \DomainException('There is already a checklist called "' . $name . '".');
+        }
+        return $name;
+    }
+
+    /** A new, empty template at the end of the list. */
+    public static function createTemplate($name)
+    {
+        $name = self::cleanTemplateName($name);
+        $pos = (int) \DB::table('cf_checklist_templates')->max('position') + 1;
+        $id = \DB::table('cf_checklist_templates')->insertGetId([
+            'name' => $name, 'is_default' => 0, 'position' => $pos, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        return self::template($id);
+    }
+
+    public static function renameTemplate($template, $name)
+    {
+        $name = self::cleanTemplateName($name, $template->id);
+        \DB::table('cf_checklist_templates')->where('id', $template->id)->update(['name' => $name, 'updated_at' => now()]);
+        return $name;
+    }
+
+    /** Make $template the one new files get. Exactly one template is the default. */
+    public static function setDefaultTemplate($template)
+    {
+        \DB::table('cf_checklist_templates')->where('id', '!=', $template->id)->update(['is_default' => 0]);
+        \DB::table('cf_checklist_templates')->where('id', $template->id)->update(['is_default' => 1]);
+    }
+
+    /**
+     * Delete a template and its items. The last one cannot go. Files that use
+     * it keep their items and lose their return type. When it was the
+     * default, the first remaining template becomes the default.
+     */
+    public static function deleteTemplate($template)
+    {
+        if (\DB::table('cf_checklist_templates')->count() <= 1) {
+            throw new \DomainException('At least one checklist must exist, so the last one cannot be deleted.');
+        }
+        $was_default = (int) self::defaultTemplate()->id === (int) $template->id;
+        \DB::table('cf_checklist_defaults')->where('template_id', $template->id)->delete();
+        \DB::table('cf_files')->where('template_id', $template->id)->update(['template_id' => null]);
+        \DB::table('cf_checklist_templates')->where('id', $template->id)->delete();
+        if ($was_default) {
+            self::setDefaultTemplate(\DB::table('cf_checklist_templates')->orderBy('position')->orderBy('id')->first());
+        }
+    }
+
+    /** Give a newly opened file the default template's items and that return type. */
     public static function copyDefaults(ClientFile $file)
     {
         if (\DB::table('cf_file_items')->where('file_id', $file->id)->exists()) {
             return;
         }
-        foreach (self::defaults() as $i => $d) {
+        $template = self::defaultTemplate();
+        \DB::table('cf_files')->where('id', $file->id)->update(['template_id' => $template->id]);
+        $file->setRawAttributes(array_merge($file->getAttributes(), ['template_id' => $template->id]), true);
+        self::insertItems($file, self::defaults($template), 1);
+    }
+
+    protected static function insertItems(ClientFile $file, $names, $from_position)
+    {
+        $pos = $from_position;
+        foreach ($names as $d) {
             \DB::table('cf_file_items')->insert([
-                'file_id' => $file->id, 'name' => $d->name, 'position' => $i + 1,
+                'file_id' => $file->id, 'name' => is_string($d) ? $d : $d->name, 'position' => $pos++,
                 'status' => self::OUTSTANDING, 'created_at' => now(), 'updated_at' => now(),
             ]);
         }
+    }
+
+    // Return type
+
+    /**
+     * Whether the file's checklist has no work on it: every item outstanding
+     * and every item one of its current template's items. A file without a
+     * return type counts as untouched only when it has no items.
+     */
+    public static function isUntouched(ClientFile $file)
+    {
+        $items = self::items($file);
+        if ($items->contains(function ($it) {
+            return $it->status !== self::OUTSTANDING;
+        })) {
+            return false;
+        }
+        $current = self::template($file->template_id);
+        $known = $current ? self::defaults($current)->map(function ($d) {
+            return mb_strtolower(trim($d->name));
+        })->all() : [];
+        foreach ($items as $it) {
+            if (!in_array(mb_strtolower(trim($it->name)), $known, true)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Change the file's return type. An untouched checklist is replaced by the
+     * new template's items. A checklist with work on it (any item not
+     * outstanding, or items that are not from its template) keeps everything:
+     * only the template's missing items are added. Returns
+     * ['changed' => bool, 'replaced' => bool, 'added' => [names]].
+     */
+    public static function setReturnType(ClientFile $file, $template, $user)
+    {
+        if ((int) $file->template_id === (int) $template->id) {
+            return ['changed' => false, 'replaced' => false, 'added' => []];
+        }
+        return \DB::transaction(function () use ($file, $template, $user) {
+            $from = self::template($file->template_id);
+            $wanted = self::defaults($template)->pluck('name')->all();
+            $untouched = self::isUntouched($file);
+            $prefix = 'Return type: ' . ($from ? $from->name : 'not set') . ' to ' . $template->name . '. ';
+            if ($untouched) {
+                \DB::table('cf_file_items')->where('file_id', $file->id)->delete();
+                self::insertItems($file, $wanted, 1);
+                $added = $wanted;
+                FileService::log($file, $user, $prefix . 'Checklist replaced with its items');
+            } else {
+                $have = self::items($file)->map(function ($it) {
+                    return mb_strtolower(trim($it->name));
+                })->all();
+                $added = array_values(array_filter($wanted, function ($n) use ($have) {
+                    return !in_array(mb_strtolower(trim($n)), $have, true);
+                }));
+                $pos = (int) \DB::table('cf_file_items')->where('file_id', $file->id)->max('position') + 1;
+                self::insertItems($file, $added, $pos);
+                FileService::log($file, $user, $prefix . 'The checklist had work on it, so nothing was removed; '
+                    . ($added ? 'added ' . implode(', ', $added) : 'nothing needed adding'));
+            }
+            \DB::table('cf_files')->where('id', $file->id)->update(['template_id' => $template->id]);
+            $file->setRawAttributes(array_merge($file->getAttributes(), ['template_id' => $template->id]), true);
+            return ['changed' => true, 'replaced' => $untouched, 'added' => $added];
+        });
     }
 
     // Items on a file

@@ -210,11 +210,13 @@ class Hooks
 
     public static function css()
     {
-        echo '<style>'
-            . '.table-conversations .tn-col{width:120px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}'
-            . '.table-conversations td.tn-col a{color:#72808e}'
+        echo '<style' . \Helper::cspNonceAttr() . '>'
+            . '.table-conversations .tn-col{width:118px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}'
+            . '.table-conversations td.tn-col a{color:#566675;font-size:12.5px;font-variant-numeric:tabular-nums;letter-spacing:.01em}'
+            . '.table-conversations td.tn-col a:hover,.table-conversations td.tn-col a:focus{color:#0068bd}'
             . '@media (max-width:1000px){.table-conversations .tn-col{display:none!important}}'
-            . '.tn-badge{display:inline-block;margin-left:8px;padding:1px 7px;border-radius:3px;background:#eef2f5;color:#4f5d6b;font-size:13px;vertical-align:middle}'
+            . '.tn-badge{display:inline-flex;align-items:center;gap:5px;margin-left:8px;padding:1px 9px;border-radius:999px;background:#eef4fb;border:1px solid #c4dbf2;color:#0b4f8a;font-size:12.5px;font-weight:600;line-height:1.6;vertical-align:middle;white-space:nowrap;font-variant-numeric:tabular-nums}'
+            . '.tn-badge .glyphicon{font-size:10px;top:0}'
             . '</style>';
     }
 

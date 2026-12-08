@@ -1,8 +1,8 @@
 {
     "name": "ClientFiles",
     "alias": "clientfiles",
-    "description": "Group a customer's conversations into a client file with a stage, an owner and a document checklist; assign on stage change; households share files.",
-    "version": "0.2.1",
+    "description": "Group a customer's conversations into a client file with a stage, an owner, a due date and a document checklist by return type; assign on stage change; households share files; away cover.",
+    "version": "0.4.1",
     "detailsUrl": "",
     "author": "SyncedTech",
     "authorUrl": "",

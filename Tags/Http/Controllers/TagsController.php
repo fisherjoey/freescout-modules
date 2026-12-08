@@ -154,11 +154,18 @@ class TagsController extends Controller
         }
     }
 
+    /** Text that is safe to put in a floating flash message (HTML escaped, link syntax disabled). */
+    public static function flashSafe($text)
+    {
+        return str_replace(['[', ']', '(', ')'], ['&#91;', '&#93;', '&#40;', '&#41;'], e((string) $text));
+    }
+
     protected function back($message, $ok = true)
     {
-        // Core prints floating flash messages as (sanitised) raw HTML, and the
-        // message may contain a tag name, so escape it here.
-        \Session::flash($ok ? 'flash_success_floating' : 'flash_error_floating', e($message));
+        // Core prints floating flash messages as raw HTML, and its JavaScript also turns
+        // [text](url) into a link, so a tag name like "[x](javascript:...)" would become a
+        // clickable link. Escape the HTML and turn the link characters into entities.
+        \Session::flash($ok ? 'flash_success_floating' : 'flash_error_floating', self::flashSafe($message));
         return redirect()->route('tags.manage');
     }
 

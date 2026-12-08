@@ -11,18 +11,38 @@
         picker: {!! $j($picker_url) !!},
         render: {!! $j($render_url) !!},
         manage: {!! $j($manage_url) !!},
+        create: {!! $j($create_url) !!},
         t: {
-            title: {!! $j(__('Saved Replies')) !!},
+            title: {!! $j(__('Insert a saved reply')) !!},
+            button: {!! $j(__('Saved replies')) !!},
             search: {!! $j(__('Search by name')) !!},
+            list: {!! $j(__('Saved replies')) !!},
+            personal: {!! $j(__('Your replies')) !!},
+            shared: {!! $j(__('Shared with this mailbox')) !!},
+            personalScope: {!! $j(__('Personal, only you see it')) !!},
+            sharedScope: {!! $j(__('Shared with everyone in this mailbox')) !!},
             none: {!! $j(__('No saved replies yet.')) !!},
-            nomatch: {!! $j(__('Nothing matches.')) !!},
+            create: {!! $j(__('Create a saved reply')) !!},
+            nomatch: {!! $j(__('No saved replies match your search.')) !!},
             manage: {!! $j(__('Manage saved replies')) !!},
-            shared: {!! $j(__('shared')) !!},
-            error: {!! $j(__('Could not load saved replies.')) !!}
+            insert: {!! $j(__('Insert reply')) !!},
+            cancel: {!! $j(__('Cancel')) !!},
+            close: {!! $j(__('Close')) !!},
+            loading: {!! $j(__('Loading')) !!},
+            choose: {!! $j(__('Choose a reply on the left to see it here.')) !!},
+            keys: {!! $j(__('Arrow keys to choose, Enter to insert')) !!},
+            error: {!! $j(__('Could not load saved replies. Check your connection and try again.')) !!},
+            previewError: {!! $j(__('Could not load this reply. Choose it again to retry.')) !!},
+            retry: {!! $j(__('Try again')) !!}
         }
     };
     var srContext = null;
     var srItems = [];
+    var srVisible = [];
+    var srActive = -1;
+    var srCache = {};
+    var srPreviewTimer = null;
+    var srLoadSeq = 0;
 
     function srSelectionInside($editable) {
         var sel = window.getSelection();
@@ -38,31 +58,56 @@
         if ($m.length) {
             return $m;
         }
-        $m = $('<div class="modal fade" id="sr-picker-modal" tabindex="-1" role="dialog">' +
+        $m = $('<div class="modal fade sr-picker" id="sr-picker-modal" tabindex="-1" role="dialog" aria-labelledby="sr-picker-title">' +
             '<div class="modal-dialog" role="document"><div class="modal-content">' +
-            '<div class="modal-header"><button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button><h4 class="modal-title"></h4></div>' +
-            '<div class="modal-body"><input type="text" class="form-control sr-search" autocomplete="off">' +
-            '<div class="list-group sr-list" style="max-height:360px;overflow-y:auto;margin:10px 0 8px"></div>' +
-            '<a class="sr-manage small" target="_blank"></a></div>' +
+            '<div class="modal-header"><button type="button" class="close" data-dismiss="modal"><span aria-hidden="true">&times;</span></button><h4 class="modal-title" id="sr-picker-title"></h4></div>' +
+            '<div class="modal-body"><div class="sr-picker-grid">' +
+            '<div class="sr-picker-left"><div class="sr-picker-search"><span class="glyphicon glyphicon-search" aria-hidden="true"></span><input type="text" class="form-control sr-search" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="true" aria-controls="sr-list"></div>' +
+            '<ul class="sr-list" id="sr-list" role="listbox"></ul></div>' +
+            '<div class="sr-picker-right"><h5 class="sr-preview-name"></h5><div class="sr-picker-scope"></div><div class="sr-picker-preview" aria-live="polite"></div></div>' +
+            '</div></div>' +
+            '<div class="modal-footer"><a class="sr-manage" target="_blank" rel="noopener"></a><span class="sr-picker-keys"></span>' +
+            '<button type="button" class="btn btn-link sr-cancel" data-dismiss="modal"></button><button type="button" class="btn btn-primary sr-insert" disabled></button></div>' +
             '</div></div></div>');
         $m.find('.modal-title').text(srCfg.t.title);
-        $m.find('.sr-search').attr('placeholder', srCfg.t.search);
+        $m.find('.close').attr('aria-label', srCfg.t.close);
+        $m.find('.sr-search').attr('placeholder', srCfg.t.search).attr('aria-label', srCfg.t.search);
+        $m.find('.sr-list').attr('aria-label', srCfg.t.list);
         $m.find('.sr-manage').attr('href', srCfg.manage).text(srCfg.t.manage);
+        $m.find('.sr-picker-keys').text(srCfg.t.keys);
+        $m.find('.sr-cancel').text(srCfg.t.cancel);
+        $m.find('.sr-insert').text(srCfg.t.insert);
         $m.on('input', '.sr-search', function () {
             srFilter($(this).val());
         });
         $m.on('keydown', '.sr-search', function (e) {
-            if (e.which === 13) {
+            if (e.which === 40 || e.which === 38) {
                 e.preventDefault();
-                var $first = $m.find('.sr-item:visible:first');
-                if ($first.length) {
-                    $first.trigger('click');
+                srMove(e.which === 40 ? 1 : -1);
+            } else if (e.which === 13) {
+                e.preventDefault();
+                if (srActive >= 0) {
+                    srPick(srVisible[srActive].id);
                 }
             }
         });
-        $m.on('click', '.sr-item', function (e) {
+        $m.on('mousedown', '.sr-item', function (e) {
             e.preventDefault();
+        });
+        $m.on('click', '.sr-item', function () {
+            srSetActive(srVisible.indexOf(srById($(this).attr('data-id'))));
+            $m.find('.sr-search').trigger('focus');
+        });
+        $m.on('dblclick', '.sr-item', function () {
             srPick($(this).attr('data-id'));
+        });
+        $m.on('click', '.sr-insert', function () {
+            if (srActive >= 0) {
+                srPick(srVisible[srActive].id);
+            }
+        });
+        $m.on('click', '.sr-retry', function () {
+            srLoad();
         });
         $m.on('shown.bs.modal', function () {
             $m.find('.sr-search').trigger('focus');
@@ -71,40 +116,159 @@
         return $m;
     }
 
-    function srRenderList() {
-        var $list = srModal().find('.sr-list').empty();
-        if (!srItems.length) {
-            $list.append($('<div class="text-muted sr-empty"></div>').text(srCfg.t.none));
-            return;
-        }
-        $.each(srItems, function (i, item) {
-            var $a = $('<a href="#" class="list-group-item sr-item"></a>').attr('data-id', item.id);
-            var $name = $('<strong class="sr-name"></strong>').text(item.name);
-            $a.append($name);
-            if (item.shared) {
-                $a.append(' ').append($('<span class="label label-default"></span>').text(srCfg.t.shared));
+    function srById(id) {
+        for (var i = 0; i < srItems.length; i++) {
+            if (String(srItems[i].id) === String(id)) {
+                return srItems[i];
             }
-            $a.append($('<div class="text-muted small"></div>').text(item.preview));
-            $list.append($a);
-        });
-        srFilter(srModal().find('.sr-search').val());
+        }
+        return null;
     }
 
+    function srState($where, text, cls) {
+        $where.empty().append($('<div class="sr-picker-state"></div>').addClass(cls || '').text(text));
+    }
+
+    // Build the list for the current search: personal replies first, then shared.
     function srFilter(q) {
         q = $.trim(q || '').toLowerCase();
         var $m = srModal();
-        var shown = 0;
-        $m.find('.sr-item').each(function () {
-            var match = !q || $(this).find('.sr-name').text().toLowerCase().indexOf(q) !== -1;
-            $(this).toggle(match);
-            if (match) {
-                shown++;
-            }
-        });
-        $m.find('.sr-nomatch').remove();
-        if (srItems.length && !shown) {
-            $m.find('.sr-list').append($('<div class="text-muted sr-nomatch"></div>').text(srCfg.t.nomatch));
+        var $list = $m.find('.sr-list').empty();
+        if (!srItems.length) {
+            var $note = $('<li class="sr-list-note" role="presentation"></li>').text(srCfg.t.none);
+            $note.append('<br>').append($('<a target="_blank" rel="noopener"></a>').attr('href', srCfg.create).text(srCfg.t.create));
+            $list.append($note);
+            srVisible = [];
+            srSetActive(-1);
+            return;
         }
+        srVisible = [];
+        $.each([false, true], function (n, shared) {
+            var group = $.grep(srItems, function (item) {
+                return !!item.shared === shared && (!q || String(item.name).toLowerCase().indexOf(q) !== -1);
+            });
+            if (!group.length) {
+                return;
+            }
+            $list.append($('<li class="sr-group" role="presentation"></li>').text(shared ? srCfg.t.shared : srCfg.t.personal));
+            $.each(group, function (i, item) {
+                var $li = $('<li class="sr-item" role="option" aria-selected="false"></li>')
+                    .attr('id', 'sr-opt-' + item.id).attr('data-id', item.id);
+                $li.append($('<span class="sr-item-name"></span>').text(item.name));
+                $li.append($('<span class="sr-item-preview"></span>').text(item.preview));
+                $list.append($li);
+                srVisible.push(item);
+            });
+        });
+        if (!srVisible.length) {
+            $list.append($('<li class="sr-list-note" role="presentation"></li>').text(srCfg.t.nomatch));
+        }
+        srSetActive(srVisible.length ? 0 : -1);
+    }
+
+    function srMove(d) {
+        var n = srVisible.length;
+        if (!n) {
+            return;
+        }
+        srSetActive(srActive < 0 ? 0 : (srActive + d + n) % n);
+    }
+
+    function srSetActive(i) {
+        var $m = srModal();
+        srActive = i;
+        $m.find('.sr-item').attr('aria-selected', 'false');
+        var $search = $m.find('.sr-search');
+        $m.find('.sr-insert').prop('disabled', i < 0);
+        if (i < 0) {
+            $search.removeAttr('aria-activedescendant');
+            $m.find('.sr-preview-name, .sr-picker-scope').text('');
+            srState($m.find('.sr-picker-preview'), srItems.length ? srCfg.t.choose : '');
+            return;
+        }
+        var item = srVisible[i];
+        var $li = $m.find('#sr-opt-' + item.id).attr('aria-selected', 'true');
+        $search.attr('aria-activedescendant', 'sr-opt-' + item.id);
+        if ($li.length) {
+            var box = $m.find('.sr-list')[0], el = $li[0];
+            if (el.offsetTop < box.scrollTop) {
+                box.scrollTop = el.offsetTop - 30;
+            } else if (el.offsetTop + el.offsetHeight > box.scrollTop + box.clientHeight) {
+                box.scrollTop = el.offsetTop + el.offsetHeight - box.clientHeight;
+            }
+        }
+        $m.find('.sr-preview-name').text(item.name);
+        $m.find('.sr-picker-scope').text(item.shared ? srCfg.t.sharedScope : srCfg.t.personalScope);
+        clearTimeout(srPreviewTimer);
+        if (srCache[item.id] !== undefined) {
+            srShowPreview(item.id);
+        } else {
+            srState($m.find('.sr-picker-preview'), srCfg.t.loading);
+            srPreviewTimer = setTimeout(function () {
+                srFetch(item.id).then(function () {
+                    srShowPreview(item.id);
+                }, function () {
+                    if (srActive >= 0 && srVisible[srActive] && srVisible[srActive].id === item.id) {
+                        srState(srModal().find('.sr-picker-preview'), srCfg.t.previewError, 'text-danger');
+                    }
+                });
+            }, 120);
+        }
+    }
+
+    // Shows the filled-in reply, exactly the HTML that Insert puts in the editor.
+    function srShowPreview(id) {
+        if (srActive < 0 || String(srVisible[srActive].id) !== String(id)) {
+            return;
+        }
+        srModal().find('.sr-picker-preview').empty().html(srCache[id]);
+    }
+
+    function srFetch(id) {
+        if (srCache[id] !== undefined) {
+            return $.Deferred().resolve(srCache[id]).promise();
+        }
+        return $.ajax({
+            url: srCfg.render + '/' + encodeURIComponent(id) + '/render',
+            data: {conversation_id: getGlobalAttr('conversation_id') || '', mailbox_id: getGlobalAttr('mailbox_id')},
+            dataType: 'json'
+        }).then(function (resp) {
+            if (!resp || typeof resp.html !== 'string') {
+                return $.Deferred().reject().promise();
+            }
+            srCache[id] = resp.html;
+            return resp.html;
+        });
+    }
+
+    function srLoad() {
+        var $m = srModal();
+        var seq = ++srLoadSeq;
+        srItems = [];
+        srVisible = [];
+        srActive = -1;
+        $m.find('.sr-insert').prop('disabled', true);
+        $m.find('.sr-preview-name, .sr-picker-scope').text('');
+        $m.find('.sr-picker-preview').empty();
+        $m.find('.sr-list').empty().append($('<li class="sr-list-note" role="presentation"></li>').text(srCfg.t.loading));
+        $.ajax({
+            url: srCfg.picker,
+            data: {mailbox_id: getGlobalAttr('mailbox_id')},
+            dataType: 'json'
+        }).done(function (resp) {
+            if (seq !== srLoadSeq) {
+                return;
+            }
+            srItems = (resp && resp.replies) ? resp.replies : [];
+            srFilter($m.find('.sr-search').val());
+        }).fail(function () {
+            if (seq !== srLoadSeq) {
+                return;
+            }
+            var $note = $('<li class="sr-list-note text-danger" role="presentation"></li>').text(srCfg.t.error);
+            $note.append('<br>').append($('<button type="button" class="btn btn-default btn-xs sr-retry"></button>').text(srCfg.t.retry));
+            $m.find('.sr-list').empty().append($note);
+        });
     }
 
     function srOpen(context) {
@@ -115,18 +279,9 @@
         }
         var $m = srModal();
         $m.find('.sr-search').val('');
-        $m.find('.sr-list').empty();
+        srCache = {};
         $m.modal('show');
-        $.ajax({
-            url: srCfg.picker,
-            data: {mailbox_id: getGlobalAttr('mailbox_id')},
-            dataType: 'json'
-        }).done(function (resp) {
-            srItems = (resp && resp.replies) ? resp.replies : [];
-            srRenderList();
-        }).fail(function () {
-            $m.find('.sr-list').empty().append($('<div class="text-danger"></div>').text(srCfg.t.error));
-        });
+        srLoad();
     }
 
     function srInsert(html) {
@@ -154,35 +309,32 @@
 
     function srPick(id) {
         var $m = srModal();
-        $.ajax({
-            url: srCfg.render + '/' + encodeURIComponent(id) + '/render',
-            data: {conversation_id: getGlobalAttr('conversation_id') || '', mailbox_id: getGlobalAttr('mailbox_id')},
-            dataType: 'json'
-        }).done(function (resp) {
-            if (!resp || typeof resp.html !== 'string') {
-                return;
-            }
+        $m.find('.sr-insert').prop('disabled', true);
+        srFetch(id).then(function (html) {
             $m.one('hidden.bs.modal', function () {
-                srInsert(resp.html);
+                srInsert(html);
             });
             $m.modal('hide');
-        }).fail(function () {
-            alert(srCfg.t.error);
+        }, function () {
+            $m.find('.sr-insert').prop('disabled', false);
+            srState($m.find('.sr-picker-preview'), srCfg.t.previewError, 'text-danger');
         });
     }
 
     // Prefixed key: the plain module name may be taken by FreeScout's official module.
     fs_conv_editor_buttons.sr_replies = function (context) {
         var ui = $.summernote.ui;
-        return ui.button({
+        var $btn = ui.button({
             contents: '<i class="glyphicon glyphicon-comment"></i>',
-            tooltip: srCfg.t.title,
+            tooltip: srCfg.t.button,
             container: 'body',
             className: 'sr-editor-btn',
             click: function () {
                 srOpen(context);
             }
         }).render();
+        $btn.attr('aria-label', srCfg.t.button);
+        return $btn;
     };
 
     fsAddFilter('conversation.editor_toolbar', function (toolbar) {

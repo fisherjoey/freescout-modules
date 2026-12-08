@@ -2,7 +2,7 @@
     "name": "Tags",
     "alias": "tags",
     "description": "Free-form tags on conversations, shown in conversation lists, usable as a search filter, managed by admins.",
-    "version": "0.1.1",
+    "version": "0.2.0",
     "detailsUrl": "",
     "author": "SyncedTech",
     "authorUrl": "",

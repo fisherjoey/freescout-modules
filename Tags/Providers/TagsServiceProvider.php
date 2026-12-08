@@ -26,6 +26,11 @@ class TagsServiceProvider extends ServiceProvider
 
     public function hooks()
     {
+        // One small stylesheet for chips, the add box and the manage page.
+        \Eventy::addAction('layout.head', function () {
+            echo self::styles();
+        });
+
         // Chips and the add box under the conversation subject.
         \Eventy::addAction('conversation.after_subject_block', function ($conversation, $mailbox = null) {
             echo self::conversationBlock($conversation);
@@ -87,6 +92,15 @@ class TagsServiceProvider extends ServiceProvider
         \Eventy::addAction('conversation.deleting', function ($conversation) {
             TagService::forgetConversations([$conversation->id]);
         }, 20, 1);
+    }
+
+    /** The module's <style> block (with the CSP nonce), for signed-in users only. */
+    public static function styles()
+    {
+        if (!auth()->check()) {
+            return '';
+        }
+        return view('tags::partials.styles')->render();
     }
 
     /** HTML for the block under the subject. */

@@ -2,7 +2,7 @@
     "name": "ClosureReply",
     "alias": "closurereply",
     "description": "Per-mailbox closures and office hours. New conversations that arrive while the office is closed get one closed notice with the reopen date, sent through core's auto-reply job.",
-    "version": "0.1.1",
+    "version": "0.2.0",
     "detailsUrl": "",
     "author": "SyncedTech",
     "authorUrl": "",

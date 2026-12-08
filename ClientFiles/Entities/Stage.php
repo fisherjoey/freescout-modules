@@ -20,7 +20,7 @@ class Stage extends Model
     ];
 
     protected $table = 'cf_stages';
-    protected $fillable = ['name', 'position', 'owner_user_id', 'is_final', 'assign_mode', 'rr_last_user_id'];
+    protected $fillable = ['name', 'position', 'owner_user_id', 'is_final', 'assign_mode', 'rr_last_user_id', 'prefer_previous_owner'];
 
     public static function ordered()
     {
@@ -74,21 +74,21 @@ class Stage extends Model
         }
     }
 
-    /** Short text for the board column header, e.g. "Round robin: Ann, Bo". Plain text, escape on output. */
+    /** Short text for the board column header, e.g. "Round robin: Ann, Bo" or "Named person: Ann". Plain text, escape on output. */
     public function modeLabel()
     {
         $mode = $this->mode();
         if ($mode === self::MODE_POOL) {
-            return 'Pool';
+            return __('Pool: anyone can take it');
         }
         $name = function ($id) {
             $u = \App\User::find($id);
             return $u ? $u->getFullName() : ('User #' . $id);
         };
         if ($mode === self::MODE_NAMED) {
-            return 'Auto: ' . $name($this->owner_user_id);
+            return __('Named person') . ': ' . $name($this->owner_user_id);
         }
         $names = array_map($name, $this->userIds());
-        return self::$modes[$mode] . ': ' . ($names ? implode(', ', $names) : 'nobody');
+        return __(self::$modes[$mode]) . ': ' . ($names ? implode(', ', $names) : __('nobody'));
     }
 }

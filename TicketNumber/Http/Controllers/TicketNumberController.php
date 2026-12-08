@@ -16,6 +16,7 @@ class TicketNumberController extends Controller
         $this->adminOnly();
         $mailbox = Mailbox::findOrFail($id);
         $setting = TicketNumbers::settings($mailbox->id);
+        $now = TicketNumbers::now();
 
         return view('ticketnumber::settings', [
             'mailbox' => $mailbox,
@@ -26,6 +27,8 @@ class TicketNumberController extends Controller
             'preview' => TicketNumbers::preview($mailbox->id),
             'max_format_length' => Formatter::MAX_FORMAT_LENGTH,
             'max_number' => TicketNumbers::MAX_NUMBER,
+            // For the live preview in the browser; the server still renders and checks the real one.
+            'date_parts' => ['YYYY' => $now->format('Y'), 'YY' => $now->format('y'), 'MM' => $now->format('m')],
         ]);
     }
 

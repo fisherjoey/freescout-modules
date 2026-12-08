@@ -30,7 +30,7 @@ class ReportsServiceProvider extends ServiceProvider
     {
         // "Reports" item in the top menu.
         \Eventy::addAction('menu.append', function () {
-            echo '<li class="' . (\Request::is('reports*') ? 'active' : '') . '"><a href="' . e(url('/reports')) . '">Reports</a></li>';
+            echo '<li class="' . (\Request::is('reports*') ? 'active' : '') . '"><a href="' . e(url('/reports')) . '">' . e(__('Reports')) . '</a></li>';
         });
     }
 

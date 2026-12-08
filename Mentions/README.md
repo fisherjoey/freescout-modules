@@ -6,12 +6,13 @@ Mentions only work in notes. Replies to customers never trigger them, and any me
 
 ## What it does
 
-- While you write a note, typing `@` followed by the start of a first or last name opens a list of matching teammates. Use the arrow keys and Enter, or click, to insert one. Escape closes the list. The list stays closed in reply and forward mode.
+- While you write a note, typing `@` followed by the start of a first or last name opens a list of matching teammates under the word you are typing, with their photo or initials. Use the arrow keys and Enter, or click, to insert one. Escape closes the list until you change the word, and clicking outside the editor closes it too. When nobody matches, the list says "No matching colleague" instead of disappearing. The list stays closed in reply and forward mode.
+- The browser asks the server once per conversation and search, and narrows a complete answer itself as you keep typing, so the list does not blink with every key. The server still checks every mention when the note is saved.
 - The list only offers active users who can open the conversation: admins and members of the mailbox. A user who may only see their assigned conversations is offered only when the conversation is assigned to them. It returns at most 10 names (the `autocomplete_limit` setting in `Config/config.php`) and never includes email addresses.
 - When the note is saved, the server reads the stored note body and works out who was mentioned. It ignores what the browser claims. A mention of someone who doesn't exist, is disabled or deleted, has no access to the mailbox, or can't see the conversation turns into plain text and notifies nobody. The note's author is never notified, and someone mentioned twice is notified once.
 - Each mentioned user gets one bell notification that reads "Dev Admin mentioned you in conversation #12". Users who keep mention emails switched on also get FreeScout's usual note notification email, which includes the note and a link to the conversation.
-- In the conversation view, mentions in notes appear as small highlighted badges.
-- Each user's Notifications page gets an extra row, "I am @mentioned in a note", with an Email checkbox. It is ticked by default for existing and new users. Untick it to stop the emails. Mentions still show up in the bell.
+- In the conversation view, mentions in notes appear as small blue pills. After a mention is inserted, the editor adds a no-break space so the next word does not stick to it.
+- Each user's Notifications page gets an extra row, "I am @mentioned in a note", with an Email checkbox. The Browser and Mobile columns show a dash with "Not available for mentions" for screen readers. It is ticked by default for existing and new users. Untick it to stop the emails. Mentions still show up in the bell.
 
 ## How it uses FreeScout's notifications
 

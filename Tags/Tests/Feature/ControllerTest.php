@@ -138,6 +138,18 @@ class ControllerTest extends TestCase
         $this->assertNull(Tag::find($d->id));
     }
 
+    public function test_flash_text_cannot_form_a_markdown_link()
+    {
+        // Core's floating alert turns [text](url) into <a href="url">, so user text must not keep those characters.
+        $safe = \Modules\Tags\Http\Controllers\TagsController::flashSafe('[click](javascript:alert(1)) <b>x</b>');
+
+        $this->assertStringNotContainsString('](', $safe);
+        $this->assertStringNotContainsString('[', $safe);
+        $this->assertStringNotContainsString('(', $safe);
+        $this->assertStringNotContainsString('<b>', $safe);
+        $this->assertStringContainsString('&#91;click&#93;&#40;javascript:alert&#40;1&#41;&#41;', $safe);
+    }
+
     public function test_bad_colour_is_refused_with_an_escaped_flash()
     {
         \Auth::login($this->makeUser(true));
@@ -164,5 +176,37 @@ class ControllerTest extends TestCase
         $this->assertStringNotContainsString('<script>alert(1)</script>', $html);
         $this->assertStringContainsString('&lt;script&gt;alert(1)&lt;/script&gt;', $html);
         $this->assertMatchesRegularExpression('/<td>1<\/td>/', $html);
+    }
+
+    public function test_manage_page_uses_modals_not_browser_dialogs()
+    {
+        \Auth::login($this->makeUser(true));
+        $c = $this->conversation();
+        TagService::attach($c, 'one');
+        TagService::attach($c, '<i>two</i>');
+
+        $this->bindRequest(Request::create('/tags', 'GET'), 'tags.manage');
+        $html = $this->ctl()->manage()->render();
+
+        $this->assertStringNotContainsString('confirm(', $html);
+        $this->assertStringContainsString('id="tg-merge-modal"', $html);
+        $this->assertStringContainsString('id="tg-delete-modal"', $html);
+        // The count the delete dialog states comes from the server.
+        $this->assertStringContainsString('data-count="1"', $html);
+        // Names reach attributes escaped.
+        $this->assertStringContainsString('data-name="&lt;i&gt;two&lt;/i&gt;"', $html);
+        $this->assertStringNotContainsString('<i>two</i>', $html);
+        $this->assertStringContainsString('<script nonce="' . \Helper::cspNonce() . '">', $html);
+        // Every colour is offered as a submit button of the update form.
+        $this->assertSame(2 * (count(Tag::$colors) + 1), substr_count($html, 'class="tg-swatch"'));
+    }
+
+    public function test_manage_page_empty_state()
+    {
+        \Auth::login($this->makeUser(true));
+        $this->bindRequest(Request::create('/tags', 'GET'), 'tags.manage');
+        $html = $this->ctl()->manage()->render();
+        $this->assertStringContainsString('No tags yet', $html);
+        $this->assertStringNotContainsString('id="tg-merge-modal"', $html);
     }
 }

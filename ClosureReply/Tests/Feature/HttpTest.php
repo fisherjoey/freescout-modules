@@ -95,7 +95,8 @@ class HttpTest extends TestCase
         // The full layout rendered, with the module's link in the mailbox settings menu.
         $this->assertStringContainsString('/mailbox/' . $mb->id . '/closure-reply"><i class="glyphicon glyphicon-calendar"></i> Closures</a>', $html);
         $this->assertStringContainsString('id="cr-preview-btn"', $html);
-        $this->assertStringContainsString('<script ' . \Helper::cspNonceAttr() . '>' . "\n(function () {\n    var body = document.querySelector('#cr-closures tbody');", $html, 'inline script carries the CSP nonce');
+        $this->assertStringContainsString('<script ' . \Helper::cspNonceAttr() . '>' . "\n(function () {\n    var form = document.getElementById('cr-form');", $html, 'inline script carries the CSP nonce');
+        $this->assertStringContainsString('<style ' . \Helper::cspNonceAttr() . '>' . "\n.cr {", $html, 'inline style carries the CSP nonce');
         $cookies = $this->cookies($page);
 
         $resp = $this->send(Request::create($this->url('/mailbox/' . $mb->id . '/closure-reply'), 'POST', $this->input(['_token' => $m[1]]), $cookies));

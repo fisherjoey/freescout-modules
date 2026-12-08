@@ -16,15 +16,25 @@ class ClientFilesController extends Controller
     public function board(Request $request)
     {
         $user = auth()->user();
+        // Start or end away periods now rather than waiting for the scheduler.
+        try {
+            \Modules\ClientFiles\Services\Away::sync();
+        } catch (\Throwable $e) {
+            \Helper::logException($e, '[ClientFiles] away sync');
+        }
         $stages = Stage::ordered();
         $mine = $this->flag($request, 'mine');
+        $sort = $this->str($request, 'sort', self::SORT_STAGE);
+        if (!isset(self::sorts()[$sort])) {
+            $sort = self::SORT_STAGE;
+        }
         // Only files the user may access (FileService::canAccess, set-based).
         $q = ClientFile::with(['customer', 'owner'])->whereNull('closed_at')->orderBy('stage_changed_at')->orderBy('id');
         FileService::scopeAccessible($q, $user);
         if ($mine) {
             $q->where('owner_user_id', $user->id);
         }
-        $files = $q->get();
+        $files = self::sortFiles($q->get(), $sort);
         $ids = $files->pluck('id')->all();
         // Only conversations that still exist count; dangling link rows are ignored.
         $counts = ClientFile::conversationCounts($ids);
@@ -33,13 +43,152 @@ class ClientFilesController extends Controller
         $households = Households::namesFor($files->pluck('customer_id')->unique()->values()->all());
         $closed_q = ClientFile::with(['customer', 'owner', 'stage'])->whereNotNull('closed_at');
         $closed = FileService::scopeAccessible($closed_q, $user)->orderBy('closed_at', 'desc')->limit(25)->get();
-        return view('clientfiles::board', compact('stages', 'files', 'counts', 'newest', 'outstanding', 'households', 'closed', 'mine'));
+        $sorts = self::sorts();
+        $away = self::awayData($user);
+        $away['open'] = $this->flag($request, 'away');
+        return view('clientfiles::board', compact('stages', 'files', 'counts', 'newest', 'outstanding', 'households', 'closed', 'mine', 'sort', 'sorts', 'away'));
+    }
+
+    /**
+     * What the Away panel needs: who is away today, the signed-in person's
+     * record, the open records an admin manages, and the people who can be
+     * picked (active users).
+     */
+    public static function awayData($user)
+    {
+        $A = \Modules\ClientFiles\Services\Away::class;
+        $people = \App\User::where('status', \App\User::STATUS_ACTIVE)->orderBy('first_name')->orderBy('last_name')->get();
+        return [
+            'current' => $A::current(),
+            'mine' => $A::openRecordOf($user->id),
+            'records' => $user->isAdmin() ? $A::openRecords() : collect(),
+            'people' => $people,
+            'names' => \App\User::whereIn('id', $A::openRecords()->pluck('user_id')->merge($A::openRecords()->pluck('delegate_user_id'))->unique()->all())
+                ->get()->keyBy('id')->map(function ($u) {
+                    return $u->getFullName();
+                }),
+        ];
+    }
+
+    /** Mark someone away. People mark themselves; admins may mark anyone. */
+    public function awaySet(Request $request)
+    {
+        $actor = auth()->user();
+        $uid = $request->has('user_id') && $request->input('user_id') !== '' ? $this->id($request, 'user_id') : $actor->id;
+        if ((int) $uid !== (int) $actor->id && !$actor->isAdmin()) {
+            abort(403, 'Only an administrator can mark someone else away.');
+        }
+        $user = \App\User::find($uid);
+        if (!$user) {
+            abort(404);
+        }
+        $d = $this->str($request, 'delegate_user_id', '');
+        if ($d !== '' && !ctype_digit($d)) {
+            abort(422, 'Invalid delegate_user_id');
+        }
+        $delegate = $d === '' ? null : \App\User::find((int) $d);
+        $starts = $this->str($request, 'starts_on', '');
+        $ends = $this->str($request, 'ends_on', '');
+        return $this->attempt(function () use ($user, $starts, $ends, $delegate, $actor) {
+            $r = \Modules\ClientFiles\Services\Away::set($user, $starts, $ends, $delegate, $actor);
+            $rec = $r['record'];
+            $who = (int) $user->id === (int) $actor->id ? __('You are') : $user->getFullName() . ' ' . __('is');
+            $from = \Carbon\Carbon::parse($rec->starts_on)->format('M j');
+            $to = \Carbon\Carbon::parse($rec->ends_on)->format('M j');
+            $msg = $who . ' ' . __('away from') . ' ' . $from . ' ' . __('to') . ' ' . $to . '. ';
+            $msg .= $rec->started_at
+                ? ($r['moved'] == 1 ? __('1 file was handed to') : $r['moved'] . ' ' . __('files were handed to')) . ' ' . optional($delegate)->getFullName() . '.'
+                : __('Files are handed over on the first day.');
+            return ['away_id' => $rec->id, 'moved' => $r['moved'], 'msg' => $msg];
+        });
+    }
+
+    /** End an away period now: files go back at once. The person or an admin may do it. */
+    public function awayClear($id)
+    {
+        $actor = auth()->user();
+        $rec = \Modules\ClientFiles\Services\Away::find($id);
+        if (!$rec) {
+            abort(404);
+        }
+        if ((int) $rec->user_id !== (int) $actor->id && !$actor->isAdmin()) {
+            abort(403);
+        }
+        $back = \Modules\ClientFiles\Services\Away::clear($rec, $actor);
+        $msg = __('Away cleared.') . ' ' . ($back == 1 ? __('1 file went back.') : $back . ' ' . __('files went back.'));
+        return response()->json(['status' => 'ok', 'back' => $back, 'msg' => $msg]);
+    }
+
+    const SORT_STAGE = 'stage';
+    const SORT_DUE = 'due';
+    const SORT_DAYS = 'days';
+
+    /** Card orders on the board: value => label. */
+    public static function sorts()
+    {
+        return [
+            self::SORT_STAGE => __('Stage order'),
+            self::SORT_DUE => __('Due date, soonest first'),
+            self::SORT_DAYS => __('Days in stage, most first'),
+        ];
+    }
+
+    /**
+     * Order the cards. Stage order is the order files entered their stage
+     * (first in, first shown). Due date puts the soonest first and files
+     * without one last. Days in stage puts the longest waiting first. Ties
+     * keep stage order.
+     */
+    public static function sortFiles($files, $sort)
+    {
+        $files = $files->values();
+        if ($sort === self::SORT_STAGE) {
+            return $files;
+        }
+        $rank = $files->keys()->combine($files->pluck('id'))->flip();
+        $key = function ($f) use ($sort, $rank) {
+            if ($sort === self::SORT_DUE) {
+                $due = \Modules\ClientFiles\Services\DueDates::dateOf($f);
+                return [$due ? 0 : 1, $due ? $due->format('Y-m-d') : '', $rank[$f->id]];
+            }
+            return [-$f->daysInStage(), $rank[$f->id]];
+        };
+        return $files->sort(function ($a, $b) use ($key) {
+            return $key($a) <=> $key($b);
+        })->values();
     }
 
     public function stages()
     {
         $this->adminOnly();
-        return view('clientfiles::stages', ['stages' => Stage::ordered(), 'users' => \App\User::nonDeleted()->get()]);
+        // Files (open or completed) at each stage: such a stage cannot be deleted.
+        $in_use = ClientFile::groupBy('stage_id')->select('stage_id', \DB::raw('count(*) as n'))->pluck('n', 'stage_id');
+        return view('clientfiles::stages', [
+            'stages' => Stage::ordered(), 'users' => \App\User::nonDeleted()->get(), 'in_use' => $in_use,
+            'due_rule' => \Modules\ClientFiles\Services\DueDates::defaultRule(),
+        ]);
+    }
+
+    /** Admin setting: the due date new files get (none, or a month and day). */
+    public function saveDueDefault(Request $request)
+    {
+        $this->adminOnly();
+        $kind = $this->str($request, 'due_default', 'none');
+        if ($kind === 'none') {
+            \Modules\ClientFiles\Services\DueDates::setDefaultRule(null, null);
+            \Session::flash('flash_success_floating', __('New files get no due date.'));
+            return redirect()->route('clientfiles.stages');
+        }
+        $month = $this->str($request, 'due_month', '');
+        $day = $this->str($request, 'due_day', '');
+        if ($kind !== 'fixed' || !ctype_digit($month) || !ctype_digit($day)
+            || !\Modules\ClientFiles\Services\DueDates::setDefaultRule((int) $month, (int) $day)) {
+            \Session::flash('flash_error_floating', __('Pick a month and a day that exist every year. February 29 is not allowed.'));
+            return redirect()->route('clientfiles.stages');
+        }
+        $date = \Modules\ClientFiles\Services\DueDates::defaultDate();
+        \Session::flash('flash_success_floating', self::flashSafe(__('New files will be due :date.', ['date' => $date->format('F j, Y')])));
+        return redirect()->route('clientfiles.stages');
     }
 
     public function saveStages(Request $request)
@@ -58,6 +207,8 @@ class ClientFilesController extends Controller
                 if (!$in_use) {
                     Stage::where('id', $row['id'])->delete();
                     \DB::table('cf_stage_users')->where('stage_id', (int) $row['id'])->delete();
+                } else {
+                    $notes[] = '"' . ($name !== '' ? $name : optional(Stage::find($row['id']))->name) . '" was not deleted because files are at that stage';
                 }
                 continue;
             }
@@ -87,6 +238,7 @@ class ClientFilesController extends Controller
                 'owner_user_id' => $mode === Stage::MODE_NAMED ? $owner : null,
                 'assign_mode' => $mode,
                 'is_final' => !empty($row['is_final']) ? 1 : 0,
+                'prefer_previous_owner' => !empty($row['prefer_previous_owner']) ? 1 : 0,
             ];
             if (!empty($row['id'])) {
                 Stage::where('id', $row['id'])->update($data);
@@ -102,7 +254,7 @@ class ClientFilesController extends Controller
         }
         if ($notes) {
             // Floating flashes are printed as raw HTML: escape the stage names.
-            \Session::flash('flash_warning_floating', e('Stages saved. ' . implode('. ', $notes) . '.'));
+            \Session::flash('flash_warning_floating', self::flashSafe('Stages saved. ' . implode('. ', $notes) . '.'));
         } else {
             \Session::flash('flash_success_floating', 'Stages saved');
         }
@@ -115,6 +267,25 @@ class ClientFilesController extends Controller
         $stage = Stage::findOrFail($this->id($request, 'stage_id'));
         FileService::moveStage($file, $stage, auth()->user());
         return response()->json(['status' => 'ok']);
+    }
+
+    /** Set or clear the file's due date. An empty due_date clears it. */
+    public function dueDate(Request $request, $id)
+    {
+        $file = $this->accessibleFile($id);
+        $value = $this->str($request, 'due_date', '');
+        return $this->attempt(function () use ($file, $value) {
+            $changed = FileService::setDueDate($file, $value, auth()->user());
+            $file = $file->fresh();
+            $date = \Modules\ClientFiles\Services\DueDates::dateOf($file);
+            return [
+                'changed' => $changed,
+                'due_date' => $date ? $date->format('Y-m-d') : null,
+                'date_text' => $date ? $date->format('M j, Y') : null,
+                'state' => FileService::dueState($file),
+                'label' => \Modules\ClientFiles\Services\DueDates::label($file),
+            ];
+        });
     }
 
     public function take($id)
@@ -181,6 +352,42 @@ class ClientFilesController extends Controller
         return response()->json(['status' => 'ok', 'file_id' => $file->id]);
     }
 
+    /** Blocks already printed, per request: [request object id => [key => true]]. */
+    protected static $printed = [];
+
+    /**
+     * True the first time it is called with $key during this request. The
+     * shared style block and script helpers are printed once per page even
+     * when the bar and the customer sidebar both render.
+     */
+    public static function once($key)
+    {
+        $rid = spl_object_id(request());
+        if (!empty(self::$printed[$rid][$key])) {
+            return false;
+        }
+        self::$printed = [$rid => (self::$printed[$rid] ?? []) + [$key => true]];
+        return true;
+    }
+
+    /** Forget what was printed (tests reuse one request object). */
+    public static function resetOnce()
+    {
+        self::$printed = [];
+    }
+
+    /** Initials for an owner chip: "Ivy Intake" gives "II". Plain text, escape on output. */
+    public static function initials($name)
+    {
+        $parts = preg_split('/\s+/u', trim((string) $name), -1, PREG_SPLIT_NO_EMPTY);
+        if (!$parts) {
+            return '?';
+        }
+        $first = mb_substr($parts[0], 0, 1);
+        $last = count($parts) > 1 ? mb_substr(end($parts), 0, 1) : '';
+        return mb_strtoupper($first . $last);
+    }
+
     /** HTML of the bar under the conversation subject. */
     public static function barHtml($conversation)
     {
@@ -199,6 +406,8 @@ class ClientFilesController extends Controller
             'files' => $conversation->customer_id && !$locked ? FileService::pickableFiles($conversation->customer_id, $user) : collect(),
             'stages' => Stage::ordered(),
             'items' => $file && !$locked ? Checklist::items($file) : collect(),
+            'templates' => $file && !$locked ? Checklist::templates() : collect(),
+            'away' => $file && !$locked ? \Modules\ClientFiles\Services\Away::current() : [],
             'household' => $household,
         ])->render();
     }
@@ -257,19 +466,120 @@ class ClientFilesController extends Controller
         return response()->json(['status' => 'text', 'text' => $r['text'], 'reason' => $r['reason']]);
     }
 
-    public function checklistDefaults()
+    /** Admin page: the checklist templates, one shown at a time (?template=id, default first). */
+    public function checklistDefaults(?Request $request = null)
     {
         $this->adminOnly();
-        return view('clientfiles::checklist', ['defaults' => Checklist::defaults()]);
+        $request = $request ?: request();
+        $id = $this->str($request, 'template', '');
+        $current = ($id !== '' && ctype_digit($id)) ? Checklist::template($id) : null;
+        $current = $current ?: Checklist::defaultTemplate();
+        $templates = Checklist::templates();
+        $in_use = ClientFile::whereNull('closed_at')->where('template_id', $current->id)->count();
+        return view('clientfiles::checklist', [
+            'templates' => $templates, 'current' => $current, 'defaults' => Checklist::defaults($current), 'in_use' => $in_use,
+        ]);
     }
 
+    /** Save one template: its items (one per line), its name, and whether new files get it. */
     public function saveChecklistDefaults(Request $request)
     {
         $this->adminOnly();
         $names = preg_split('/\r\n|\r|\n/', $this->str($request, 'names', ''));
-        $saved = Checklist::saveDefaults($names);
-        \Session::flash('flash_success_floating', e('Saved ' . count($saved) . ' default ' . (count($saved) == 1 ? 'item' : 'items')));
+        $tid = $this->str($request, 'template_id', '');
+        if ($tid !== '' && !ctype_digit($tid)) {
+            abort(422, 'Invalid template_id');
+        }
+        $template = $tid !== '' ? Checklist::template($tid) : Checklist::defaultTemplate();
+        if (!$template) {
+            abort(404);
+        }
+        $name = $this->str($request, 'name', null);
+        $make_default = $this->flag($request, 'is_default');
+        if ($name !== null && trim($name) !== $template->name) {
+            try {
+                Checklist::renameTemplate($template, $name);
+            } catch (\DomainException $e) {
+                \Session::flash('flash_error_floating', self::flashSafe($e->getMessage() . ' Nothing was saved.'));
+                return redirect()->route('clientfiles.checklist', ['template' => $template->id]);
+            }
+            $template = Checklist::template($template->id);
+        }
+        $saved = Checklist::saveDefaults($names, $template);
+        if ($make_default) {
+            Checklist::setDefaultTemplate($template);
+        }
+        \Session::flash('flash_success_floating', self::flashSafe('Saved "' . $template->name . '" with ' . count($saved) . ' '
+            . (count($saved) == 1 ? 'item' : 'items') . ($make_default ? '. New files get this checklist.' : '')));
+        return redirect()->route('clientfiles.checklist', ['template' => $template->id]);
+    }
+
+    public function templateCreate(Request $request)
+    {
+        $this->adminOnly();
+        $name = $this->str($request, 'name', '');
+        try {
+            $template = Checklist::createTemplate($name);
+        } catch (\DomainException $e) {
+            \Session::flash('flash_error_floating', self::flashSafe($e->getMessage()));
+            return redirect()->route('clientfiles.checklist');
+        }
+        \Session::flash('flash_success_floating', self::flashSafe('Checklist "' . $template->name . '" added. Add its items below.'));
+        return redirect()->route('clientfiles.checklist', ['template' => $template->id]);
+    }
+
+    public function templateDelete($id)
+    {
+        $this->adminOnly();
+        $template = Checklist::template($id);
+        if (!$template) {
+            abort(404);
+        }
+        try {
+            Checklist::deleteTemplate($template);
+        } catch (\DomainException $e) {
+            \Session::flash('flash_error_floating', self::flashSafe($e->getMessage()));
+            return redirect()->route('clientfiles.checklist', ['template' => $template->id]);
+        }
+        \Session::flash('flash_success_floating', self::flashSafe('Checklist "' . $template->name . '" deleted. Files that used it keep their items.'));
         return redirect()->route('clientfiles.checklist');
+    }
+
+    /** Change a file's return type; never throws work away (see Checklist::setReturnType). */
+    public function returnType(Request $request, $id)
+    {
+        $file = $this->accessibleFile($id);
+        $template = Checklist::template($this->id($request, 'template_id'));
+        if (!$template) {
+            abort(404);
+        }
+        $r = Checklist::setReturnType($file, $template, auth()->user());
+        return response()->json([
+            'status' => 'ok',
+            'changed' => $r['changed'],
+            'replaced' => $r['replaced'],
+            'added' => $r['added'],
+            'msg' => self::returnTypeMessage($template, $r),
+        ]);
+    }
+
+    /** Plain text for the person who changed the return type. Print it as text, never as HTML. */
+    public static function returnTypeMessage($template, array $r)
+    {
+        if (!$r['changed']) {
+            return __('The return type was already :type.', ['type' => $template->name]);
+        }
+        $msg = __('Return type set to :type.', ['type' => $template->name]) . ' ';
+        if ($r['replaced']) {
+            return $msg . __('The checklist now has the :type items.', ['type' => $template->name]);
+        }
+        $msg .= __('The checklist already had work on it, so nothing was removed.') . ' ';
+        if (!$r['added']) {
+            return $msg . __('Nothing needed adding.');
+        }
+        $n = count($r['added']);
+        return $msg . ($n == 1 ? __('Added 1 item: :items.', ['items' => $r['added'][0]])
+            : __('Added :n items:', ['n' => $n]) . ' ' . implode(', ', $r['added']) . '.');
     }
 
     // Households. Customers are global in FreeScout, but a household decides
@@ -429,7 +739,7 @@ class ClientFilesController extends Controller
             if (!is_array($row)) {
                 abort(422, 'Invalid stage row');
             }
-            foreach (['id', 'name', 'delete', 'owner_user_id', 'assign_mode', 'is_final'] as $k) {
+            foreach (['id', 'name', 'delete', 'owner_user_id', 'assign_mode', 'is_final', 'prefer_previous_owner'] as $k) {
                 if (array_key_exists($k, $row) && !$scalar($row[$k])) {
                     abort(422, 'Invalid ' . $k);
                 }
@@ -449,6 +759,12 @@ class ClientFilesController extends Controller
             }
         }
         return $rows;
+    }
+
+    /** Text that is safe in a floating flash message: core's JS turns [text](url) into a link, so neutralise that too. */
+    public static function flashSafe($text)
+    {
+        return str_replace(['[', ']', '(', ')'], ['&#91;', '&#93;', '&#40;', '&#41;'], e((string) $text));
     }
 
     protected function adminOnly()

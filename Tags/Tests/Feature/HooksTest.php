@@ -28,7 +28,9 @@ class HooksTest extends TestCase
 
         $this->assertStringContainsString('tg-bar', $html);
         $this->assertStringContainsString('>Needs ID</a>', $html);
-        $this->assertStringContainsString('background-color: ' . Tag::$colors['green'], $html);
+        // Chips use the light palette entry for the colour (dark text on a tint).
+        $this->assertStringContainsString('background-color: ' . Tag::$chip['green']['bg'], $html);
+        $this->assertStringContainsString('color: ' . Tag::$chip['green']['text'], $html);
         $this->assertStringContainsString('f%5Btag%5D=Needs+ID', $html);
         $this->assertStringContainsString('data-tag-id="' . $tag->id . '"', $html);
         $this->assertStringContainsString('class="tg-input"', $html);
@@ -41,6 +43,71 @@ class HooksTest extends TestCase
         \Auth::login($this->makeUser(true));
         $html = TagsServiceProvider::conversationBlock($c);
         $this->assertStringContainsString('<script nonce="' . \Helper::cspNonce() . '">', $html);
+    }
+
+    public function test_stylesheet_is_printed_once_with_the_nonce_for_signed_in_users_only()
+    {
+        $this->assertSame('', TagsServiceProvider::styles());
+        \Auth::login($this->makeUser(false));
+        $this->assertStringContainsString(TagsServiceProvider::styles(), $this->action('layout.head'));
+        $html = TagsServiceProvider::styles();
+        $this->assertSame(1, substr_count($html, '<style nonce="' . \Helper::cspNonce() . '">'));
+        $this->assertStringContainsString('.tg-chip', $html);
+    }
+
+    public function test_chip_styles_come_only_from_the_palette()
+    {
+        foreach (array_merge([''], array_keys(Tag::$colors)) as $key) {
+            $this->assertMatchesRegularExpression('/^background-color: #[0-9a-f]{6}; border-color: #[0-9a-f]{6}; color: #[0-9a-f]{6};$/', Tag::chipStyleFor($key));
+        }
+        // Anything else falls back to grey, never echoes the value.
+        $this->assertSame(Tag::chipStyleFor(''), Tag::chipStyleFor('red;background:url(x)'));
+        $this->assertSame(Tag::chipStyleFor(''), Tag::chipStyleFor(null));
+        $this->assertCount(count(Tag::$colors) + 1, Tag::chipStylesByHex());
+    }
+
+    public function test_conversation_block_has_an_accessible_combobox_and_remove_buttons()
+    {
+        $c = $this->conversation();
+        \Auth::login($this->memberOf($c));
+        TagService::attach($c, 'Box <b>');
+
+        $html = TagsServiceProvider::conversationBlock($c);
+
+        // A real button with a name for screen readers, not a bare link.
+        $this->assertStringContainsString('<button type="button" class="tg-remove"', $html);
+        $this->assertStringContainsString('aria-label="Remove tag Box &lt;b&gt;"', $html);
+        // No native datalist; the script builds its own list.
+        $this->assertStringNotContainsString('<datalist', $html);
+        $this->assertStringNotContainsString(' list="', $html);
+        $this->assertStringContainsString("setAttribute('role', 'combobox')", $html);
+        // Options are built as text, never as HTML.
+        $this->assertStringNotContainsString('innerHTML', $html);
+        $this->assertStringContainsString('textContent = t.name', $html);
+    }
+
+    public function test_tag_count_hint_appears_near_the_limit()
+    {
+        $c = $this->conversation();
+        \Auth::login($this->makeUser(true));
+        for ($i = 1; $i <= Tag::MAX_PER_CONVERSATION - 3; $i++) {
+            TagService::attach($c, 'n' . $i);
+        }
+        $html = TagsServiceProvider::conversationBlock($c);
+        $this->assertStringContainsString((Tag::MAX_PER_CONVERSATION - 3) . ' of ' . Tag::MAX_PER_CONVERSATION . ' tags', $html);
+        $this->assertStringContainsString('class="tg-input"', $html);
+    }
+
+    public function test_search_filter_script_carries_the_nonce_and_keeps_names_out_of_html()
+    {
+        \Auth::login($this->makeUser(true));
+        TagService::findOrCreate('</script><b>x');
+        $html = $this->action('search.display_filters', [], [], \App\Conversation::SEARCH_MODE_CONV);
+        $this->assertStringContainsString('<script nonce="' . \Helper::cspNonce() . '">', $html);
+        $this->assertStringNotContainsString('</script><b>', $html);
+        $this->assertStringContainsString('value="&lt;/script&gt;&lt;b&gt;x"', $html);
+        // The datalist is data for the script only, not tied to the input.
+        $this->assertStringNotContainsString('list="tg-search-tags"', $html);
     }
 
     public function test_conversation_block_escapes_tag_names()

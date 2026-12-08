@@ -432,7 +432,7 @@ class HouseholdTest extends TestCase
         $this->assertStringContainsString('cf-hh-search', $html);
         $this->assertStringContainsString('&lt;i&gt;Eve&lt;/i&gt;', $html);
         $this->assertStringNotContainsString('<i>Eve</i>', $html);
-        $this->assertSame(2, substr_count($html, 'class="cf-hh-remove'));
+        $this->assertSame(2, preg_match_all('/class="[^"]*\bcf-hh-remove\b/', $html));
         $this->assertSame(substr_count($html, '<script'), preg_match_all('/<script\s+nonce="[^"]+"/', $html));
     }
 

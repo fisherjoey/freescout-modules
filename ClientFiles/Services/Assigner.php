@@ -27,14 +27,24 @@ class Assigner
     public static function assignForStage(ClientFile $file, Stage $stage, $actor = null)
     {
         $mode = $stage->mode();
+        if ($stage->prefer_previous_owner) {
+            $picked = self::assignPreferred($file, $stage, $actor);
+            if ($picked) {
+                return $picked;
+            }
+        }
         if ($mode === Stage::MODE_POOL) {
             self::storeOwner($file, null);
             return null;
         }
         if ($mode === Stage::MODE_NAMED) {
+            $named = (int) $stage->owner_user_id;
+            if ($away = Away::of($named)) {
+                return self::assignForAway($file, $stage, $actor, $away, 'Named person');
+            }
             // Unchanged from before modes existed: no eligibility check.
-            self::storeOwner($file, (int) $stage->owner_user_id);
-            self::recordAssignment((int) $stage->owner_user_id);
+            self::storeOwner($file, $named);
+            self::recordAssignment($named);
             return $file->owner_user_id;
         }
 
@@ -44,6 +54,30 @@ class Assigner
                 call_user_func(self::$afterLock);
             }
             $eligible = self::eligibleUsers($stage, $file);
+            // People who are away are skipped; the history names them.
+            $away = Away::current();
+            $skipped = $eligible->filter(function ($u) use ($away) {
+                return isset($away[(int) $u->id]);
+            })->values();
+            $eligible = $eligible->reject(function ($u) use ($away) {
+                return isset($away[(int) $u->id]);
+            })->values();
+            foreach ($skipped as $u) {
+                FileService::log($file, $actor, 'Skipped ' . $u->getFullName() . ' (away until '
+                    . \Carbon\Carbon::parse($away[(int) $u->id]->ends_on)->format('M j') . ')');
+            }
+            if (!count($eligible) && count($skipped)) {
+                // Everyone in the list who could take it is away: try the first one's delegate.
+                $rec = $away[(int) $skipped->first()->id];
+                $delegate = \App\User::find($rec->delegate_user_id);
+                if ($delegate && !isset($away[(int) $delegate->id]) && Away::cannotTake($delegate, $file) === null) {
+                    self::storeOwner($file, (int) $delegate->id);
+                    self::writeSeq((int) $delegate->id, $seq + 1);
+                    FileService::log($file, $actor, 'Assigned to ' . $delegate->getFullName() . ', who looks after '
+                        . $skipped->first()->getFullName() . "'s files");
+                    return (int) $delegate->id;
+                }
+            }
             if (!count($eligible)) {
                 self::storeOwner($file, null);
                 FileService::log($file, $actor, 'Nobody eligible for ' . strtolower(Stage::$modes[$mode])
@@ -61,6 +95,135 @@ class Assigner
             self::writeSeq((int) $pick->id, $seq + 1);
             FileService::log($file, $actor, 'Assigned to ' . $pick->getFullName() . ' (' . strtolower(Stage::$modes[$mode]) . ')');
             return (int) $pick->id;
+        });
+    }
+
+    /**
+     * "Same preparer as last year": give the file to whoever owned the
+     * client's (or household's) most recent completed file when it left this
+     * stage. Only when that person is active, can open every conversation in
+     * the file and is not excluded (not in a rotation stage's list). Returns
+     * the user id, or null when the stage's own mode should run; a person who
+     * was found but cannot take it is named in the history.
+     */
+    public static function assignPreferred(ClientFile $file, Stage $stage, $actor = null)
+    {
+        $prev_id = self::previousOwnerId($file, $stage);
+        if (!$prev_id) {
+            return null;
+        }
+        $user = \App\User::find($prev_id);
+        $reason = self::unavailableReason($user, $stage, $file);
+        if ($reason !== null) {
+            // No name: the earlier file may belong to a household member in a mailbox the reader cannot open.
+            FileService::log($file, $actor, "Last year's preparer is not available (" . $reason . '), '
+                . self::fallbackText($stage));
+            return null;
+        }
+        return \DB::transaction(function () use ($file, $user, $actor) {
+            $seq = self::lockCounter();
+            if (self::$afterLock) {
+                call_user_func(self::$afterLock);
+            }
+            self::storeOwner($file, (int) $user->id);
+            self::writeSeq((int) $user->id, $seq + 1);
+            FileService::log($file, $actor, 'Assigned to ' . $user->getFullName() . " (last year's preparer: they had this client's previous file at this stage)");
+            return (int) $user->id;
+        });
+    }
+
+    /**
+     * Owner of the most recent completed file of the customer or their
+     * household (other than $file) at the time it left $stage, or null.
+     */
+    public static function previousOwnerId(ClientFile $file, Stage $stage)
+    {
+        $customers = Households::relatedCustomerIds($file->customer_id);
+        $id = \DB::table('cf_stage_history as h')->join('cf_files as f', 'f.id', '=', 'h.file_id')
+            ->whereIn('f.customer_id', $customers)
+            ->where('f.id', '!=', $file->id)
+            ->whereNotNull('f.closed_at')
+            ->where('h.stage_id', $stage->id)
+            ->whereNotNull('h.left_at')
+            ->whereNotNull('h.owner_user_id')
+            ->orderBy('f.closed_at', 'desc')->orderBy('f.id', 'desc')
+            ->orderBy('h.left_at', 'desc')->orderBy('h.id', 'desc')
+            ->value('h.owner_user_id');
+        return $id ? (int) $id : null;
+    }
+
+    /** Why $user cannot be handed the file automatically, or null when they can. */
+    public static function unavailableReason($user, Stage $stage, ClientFile $file)
+    {
+        if (!$user || (int) $user->status !== \App\User::STATUS_ACTIVE) {
+            return 'their account is not active';
+        }
+        if ($stage->isRotation() && !in_array((int) $user->id, $stage->userIds(), true)) {
+            return "they are not in this stage's list";
+        }
+        if ($away = Away::of($user->id)) {
+            return 'away until ' . \Carbon\Carbon::parse($away->ends_on)->format('M j');
+        }
+        foreach (\App\Conversation::whereIn('id', $file->conversationIds()->all())->get() as $conv) {
+            if (!$user->can('view', $conv)) {
+                return 'they cannot open every conversation in this file';
+            }
+        }
+        return null;
+    }
+
+    /** What happens instead, for the history line. */
+    protected static function fallbackText(Stage $stage)
+    {
+        switch ($stage->mode()) {
+            case Stage::MODE_NAMED:
+                return 'given to the named person instead';
+            case Stage::MODE_ROUND_ROBIN:
+                return 'assigned by round robin instead';
+            case Stage::MODE_LEAST_LOADED:
+                return 'assigned to the least loaded person instead';
+        }
+        return 'handed to the pool';
+    }
+
+    /**
+     * The named person is away: their delegate gets the file when they can
+     * open it and are not away themselves; otherwise it stays in the pool.
+     */
+    protected static function assignForAway(ClientFile $file, Stage $stage, $actor, $away, $who)
+    {
+        $person = \App\User::find($away->user_id);
+        $name = $person ? $person->getFullName() : 'User #' . $away->user_id;
+        $until = \Carbon\Carbon::parse($away->ends_on)->format('M j');
+        $delegate = \App\User::find($away->delegate_user_id);
+        if ($delegate && !Away::of($delegate->id) && Away::cannotTake($delegate, $file) === null) {
+            return self::locked(function ($seq) use ($file, $actor, $delegate, $who, $name, $until) {
+                self::storeOwner($file, (int) $delegate->id);
+                self::writeSeq((int) $delegate->id, $seq + 1);
+                FileService::log($file, $actor, $who . ' ' . $name . ' is away until ' . $until . '; given to ' . $delegate->getFullName()
+                    . ', who looks after their files');
+                return (int) $delegate->id;
+            });
+        }
+        self::storeOwner($file, null);
+        FileService::log($file, $actor, $who . ' ' . $name . ' is away until ' . $until . ' and '
+            . ($delegate ? $delegate->getFullName() : 'their delegate') . ' cannot take it; left in the pool');
+        return null;
+    }
+
+    /**
+     * Run $fn($seq) inside a transaction holding the "assign" counter row
+     * (SELECT ... FOR UPDATE). Every automatic owner change goes through
+     * here or through assignForStage, so two never interleave.
+     */
+    public static function locked(callable $fn)
+    {
+        return \DB::transaction(function () use ($fn) {
+            $seq = self::lockCounter();
+            if (self::$afterLock) {
+                call_user_func(self::$afterLock);
+            }
+            return $fn($seq);
         });
     }
 
@@ -138,7 +301,7 @@ class Assigner
     }
 
     /** SELECT ... FOR UPDATE on the counter row; returns its value. */
-    protected static function lockCounter()
+    public static function lockCounter()
     {
         $row = \DB::table('cf_counters')->where('name', 'assign')->lockForUpdate()->first();
         if (!$row) {
@@ -148,7 +311,7 @@ class Assigner
         return (int) $row->value;
     }
 
-    protected static function writeSeq($user_id, $seq)
+    public static function writeSeq($user_id, $seq)
     {
         \DB::table('cf_counters')->where('name', 'assign')->update(['value' => $seq]);
         $data = ['last_seq' => $seq, 'last_assigned_at' => now()];

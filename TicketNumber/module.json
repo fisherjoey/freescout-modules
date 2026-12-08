@@ -2,7 +2,7 @@
     "name": "TicketNumber",
     "alias": "ticketnumber",
     "description": "Per-mailbox ticket references such as TAX-00042 or 2026-00042, shown next to the conversation number and in email subjects, with replies matched back to the right conversation.",
-    "version": "0.1.1",
+    "version": "0.2.0",
     "detailsUrl": "",
     "author": "SyncedTech",
     "authorUrl": "",

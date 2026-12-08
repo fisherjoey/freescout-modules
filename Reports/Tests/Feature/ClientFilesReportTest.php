@@ -137,4 +137,20 @@ class ClientFilesReportTest extends TestCase
         $this->assertStringStartsWith('Old one,', $lines[1]);
         $this->assertStringEndsWith(',Intake,Olive Test,10', $lines[1]);
     }
+
+    public function test_page_shows_chips_and_escapes_file_labels()
+    {
+        $this->requireTables();
+        $this->file('Intake', '2026-06-05 12:00:00', ['label' => '<b>Bold</b> return']); // 10 days, twice the limit
+        $this->file('Prep', '2026-06-09 12:00:00', ['label' => 'Six days']);
+        \Auth::login($this->admin());
+        $html = $this->ctl()->show($this->get(), 'clientfiles')->render();
+        $this->assertStringNotContainsString('<b>Bold</b>', $html);
+        $this->assertStringContainsString('&lt;b&gt;Bold&lt;/b&gt; return', $html);
+        // Twice the limit or more: danger chip with an icon and words, never colour alone.
+        $this->assertMatchesRegularExpression('#rp-chip-danger.*?glyphicon-warning-sign.*?10 days.*?twice the limit or more#s', $html);
+        $this->assertMatchesRegularExpression('#rp-chip-warn">6 days<#', $html);
+        $this->assertStringContainsString('Unassigned', $html);
+        $this->assertStringContainsString('Download stuck files (CSV)', $html);
+    }
 }

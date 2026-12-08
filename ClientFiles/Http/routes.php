@@ -7,9 +7,16 @@ Route::group(['middleware' => ['web', 'auth'], 'prefix' => \Helper::getSubdirect
     Route::post('/client-files/stages', 'ClientFilesController@saveStages')->name('clientfiles.stages.save');
     Route::get('/client-files/checklist', 'ClientFilesController@checklistDefaults')->name('clientfiles.checklist');
     Route::post('/client-files/checklist', 'ClientFilesController@saveChecklistDefaults')->name('clientfiles.checklist.save');
+    Route::post('/client-files/checklist/templates', 'ClientFilesController@templateCreate')->name('clientfiles.templates.create');
+    Route::post('/client-files/checklist/templates/{id}/delete', 'ClientFilesController@templateDelete')->where('id', '[0-9]+')->name('clientfiles.templates.delete');
+    Route::post('/client-files/{id}/return-type', 'ClientFilesController@returnType')->where('id', '[0-9]+');
     Route::post('/client-files/{id}/stage', 'ClientFilesController@setStage')->where('id', '[0-9]+');
     Route::post('/client-files/{id}/take', 'ClientFilesController@take')->where('id', '[0-9]+');
     Route::post('/client-files/{id}/release', 'ClientFilesController@release')->where('id', '[0-9]+');
+    Route::post('/client-files/away', 'ClientFilesController@awaySet')->name('clientfiles.away.set');
+    Route::post('/client-files/away/{id}/clear', 'ClientFilesController@awayClear')->where('id', '[0-9]+')->name('clientfiles.away.clear');
+    Route::post('/client-files/{id}/due', 'ClientFilesController@dueDate')->where('id', '[0-9]+');
+    Route::post('/client-files/settings/due', 'ClientFilesController@saveDueDefault')->name('clientfiles.settings.due');
     Route::post('/client-files/{id}/rename', 'ClientFilesController@rename')->where('id', '[0-9]+');
     Route::post('/client-files/{id}/items', 'ClientFilesController@addItem')->where('id', '[0-9]+');
     Route::post('/client-files/{id}/items/{item}/status', 'ClientFilesController@itemStatus')->where(['id' => '[0-9]+', 'item' => '[0-9]+']);
